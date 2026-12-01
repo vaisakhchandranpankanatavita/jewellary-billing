@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="text-scale" content="scale">
+  <title>Jewellery Billing</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="auth"></div>
+  <div id="shell" hidden>
+    <aside id="side">
+      <div class="brand"><i></i><span id="shopname">Jewellery Billing</span></div>
+      <button id="find" type="button" class="find"></button>
+      <nav id="nav" aria-label="Main"></nav>
+      <div class="account"><span id="avatar" class="avatar" aria-hidden="true"></span><div id="who" class="who"></div><button id="logout" class="ghost small">Sign out</button></div>
+    </aside>
+    <div id="column">
+      <div id="ratebar"><button id="menu" class="ghost">Menu</button></div>
+      <main id="main"></main>
+    </div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

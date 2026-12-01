@@ -1,0 +1,15 @@
+{
+  "name": "jewellery-billing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Jewellery shop billing: stock, gold rates, GST invoices",
+  "main": "src/server.js",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.js",
+    "demo": "node src/demo/server.js",
+    "demo:reset": "node src/demo/server.js --reset",
+    "test": "node --test"
+  }
+}

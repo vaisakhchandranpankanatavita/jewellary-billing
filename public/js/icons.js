@@ -1,0 +1,34 @@
+// Small line icons on a 24 x 24 grid. They are decoration beside a text label.
+const NS = 'http://www.w3.org/2000/svg';
+const PATHS = {
+  home: 'M4 11l8-7 8 7M6 10v10h12V10',
+  bill: 'M12 5v14M5 12h14',
+  bills: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  estimates: 'M6 3h9l4 4v14H6zM15 3v4h4M9 13h6M9 17h4',
+  customers: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21c1-4 4-6 8-6s7 2 8 6',
+  stock: 'M6 4h12l4 6-10 11L2 10zM2 10h20M9 4l-2 6 5 11 5-11-2-6',
+  check: 'M4 4h16v16H4zM8 12l3 3 5-6',
+  rates: 'M3 17l6-6 4 4 8-9M15 6h6v6',
+  orders: 'M5 4h14v17H5zM9 4V2h6v2M9 11h6M9 15h6',
+  repairs: 'M14 6a4 4 0 005 5l-9 9a2.8 2.8 0 01-4-4l9-9zM14 6l3-3a4 4 0 014 4l-3 3',
+  karigars: 'M4 20l9-9M11 5l8 8M14 2l8 8-3 3-8-8z',
+  schemes: 'M12 3c4 0 8 1 8 3s-4 3-8 3-8-1-8-3 4-3 8-3zM4 6v6c0 2 4 3 8 3s8-1 8-3V6M4 12v6c0 2 4 3 8 3s8-1 8-3v-6',
+  loans: 'M3 9l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18',
+  purchases: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',
+  accounts: 'M3 6h18v13H3zM3 10h18M16 15h2',
+  staff: 'M9 5a3 3 0 100 6 3 3 0 000-6zM3 20c0-4 3-6 6-6s6 2 6 6M16 6a3 3 0 010 6M18 14c2 1 3 3 3 6',
+  reports: 'M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8',
+  settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',
+  search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5',
+};
+
+export function icon(name) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', PATHS[name] ?? PATHS.home);
+  svg.append(path);
+  return svg;
+}

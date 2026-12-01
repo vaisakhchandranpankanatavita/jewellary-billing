@@ -1,0 +1,15 @@
+# Free Render web service running the demo. Data is temporary on the free plan and
+# the demo re-creates its sample data on each start, so this is for trials only.
+services:
+  - type: web
+    name: jewellery-billing-demo
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm run demo
+    healthCheckPath: /api/session
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: 24
