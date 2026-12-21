@@ -95,7 +95,7 @@ small { font-size: var(--size-caption); }
 #side { position: sticky; top: 0; z-index: 4; width: var(--rail); height: 100vh; display: flex; flex-direction: column; padding: var(--s4) 0 var(--s3); background: var(--wash); border-right: 1px solid var(--line); overflow: hidden; transition: width var(--ease), box-shadow var(--ease); }
 #side:hover, #side:focus-within { width: var(--side); box-shadow: var(--shadow-overlay); }
 .brand { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 1.1875rem var(--s3); white-space: nowrap; font: var(--strong) 1.0625rem/1.2 var(--figure-font); letter-spacing: -0.01em; }
-.brand i { width: 1.25rem; height: 1.25rem; border: 3px solid var(--ink); border-right-color: transparent; border-radius: 50%; flex: none; transform: rotate(-40deg); }
+.brand i { width: 1.25rem; height: 1.25rem; background: var(--accent); clip-path: polygon(25% 0, 75% 0, 100% 35%, 50% 100%, 0 35%); flex: none; }
 button.find { justify-content: flex-start; gap: var(--s2); margin: 0 var(--s2) var(--s2); padding-inline: 0.6875rem; overflow: hidden; background: var(--paper); color: var(--ink-3); border: 1px solid var(--line-strong); font-weight: var(--regular); flex: none; }
 button.find:hover { background: var(--paper); border-color: var(--field-line); }
 button.find kbd { margin-left: auto; }
@@ -139,7 +139,7 @@ kbd { font: var(--medium) 0.6875rem var(--text-font); border: 1px solid var(--li
 #ratebar .when { margin-left: auto; color: var(--ink-3); font-size: var(--size-caption); white-space: nowrap; }
 #menu { display: none; }
 
-#main { padding: var(--s5) var(--s5) var(--s7); max-width: 1320px; width: 100%; }
+#main { padding: var(--s5) var(--s6) var(--s7); max-width: 1680px; width: 100%; margin-inline: auto; }
 .page-head { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center; justify-content: space-between; margin-bottom: var(--s4); }
 .row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .row.end { align-items: flex-end; gap: var(--s4); }
@@ -457,3 +457,23 @@ button.jump { display: none; }
   th { background: none; }
   .labels { gap: 3mm; }
 }
+
+/* ---- polish: wide screens, open sidebar, dashboard overview ---- */
+/* Wide hover screens keep the sidebar open so every item shows its name. */
+@media (min-width: 1280px) and (hover: hover) {
+  #shell { grid-template-columns: var(--side) minmax(0, 1fr); }
+  #side, #side:hover, #side:focus-within { width: var(--side); box-shadow: none; }
+  #side :is(#nav a span, .brand span, button.find span, button.find kbd, .who, .account button) { opacity: 1 !important; pointer-events: auto !important; }
+}
+.overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); margin-bottom: var(--s3); }
+.overview .hero, .overview .figures { margin-bottom: 0; }
+.overview .hero { min-height: 11rem; }
+.hero-quiet { margin-top: var(--s2); font-size: var(--size-caption); }
+@media (min-width: 1100px) {
+  .overview { grid-template-columns: minmax(0, 2.2fr) minmax(16rem, 1fr); }
+  .overview .figures { flex-direction: column; flex-wrap: nowrap; }
+  .overview .figures > div { flex: 1 1 0; align-content: center; }
+}
+@media (min-width: 1500px) { .two { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+#ratebar .rate a { display: inline-block; padding: 0.125rem var(--s3); border: 1px solid var(--gold-edge); border-radius: var(--radius); background: var(--gold-soft); color: var(--gold-text); font-weight: var(--strong); text-decoration: none; }
+#ratebar .rate a:hover { border-color: var(--gold-dot); }

@@ -17,6 +17,7 @@ export async function dashboard() {
     bar.style.height = `${(t.total / peak) * 100}%`;
     return bar;
   }));
+  const quiet = data.trend.every((t) => t.total === 0);
   const days = el('div', { className: 'bar-days' }, data.trend.map((t) => el('span', {}, t.day.slice(8))));
   const work = (rows, key) => table([['Work', 'wrap'], ['Due'], ['Status']],
     rows.map((r) => [el('div', {}, el('div', {}, r[key]), el('small', { className: 'muted' }, `${r.number}, ${r.customer}`)),
@@ -34,16 +35,18 @@ export async function dashboard() {
     el('div', { className: 'tasks' }, tasks.map(([name, title, note, run]) => el('button', {
       type: 'button', className: 'task', onclick: run,
     }, icon(name), el('b', {}, title), el('span', {}, note)))),
+    el('div', { className: 'overview' },
     el('section', { className: 'hero', 'aria-label': 'Sales' }, brilliant(),
       el('div', {}, el('p', { className: 'hero-label' }, 'Sales today'),
         el('b', { className: 'hero-value' }, rupees(data.todaySales)),
         el('p', { className: 'hero-label' }, `${data.todayBills} ${data.todayBills === 1 ? 'bill' : 'bills'}`)),
-      el('div', {}, el('p', { className: 'hero-label' }, 'Last 14 days'), bars, days)),
+      el('div', {}, el('p', { className: 'hero-label' }, 'Last 14 days'), bars, days,
+        quiet && el('p', { className: 'hero-label hero-quiet' }, 'No sales in the last 14 days. Bars appear as you bill.'))),
     figures([
       ...data.stock.map((s) => [`${s.metal} in stock, ${s.pieces} ${s.pieces === 1 ? 'piece' : 'pieces'}`, grams(s.net),
         s.metal.toLowerCase()]),
       isAdmin() && ['Customer dues', rupees(data.customerDues), data.customerDues > 0 ? 'warn' : ''],
-    ]),
+    ])),
     el('div', { className: 'two' },
       panel('Needs attention', table([['What'], ['', 'num']],
         attention.map(([what, detail, link]) => [el('a', { href: link }, what), detail]), 'Nothing needs attention.')),
