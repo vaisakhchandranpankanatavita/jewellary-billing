@@ -29,6 +29,18 @@ export async function dashboard() {
     ...data.upcoming.map((u) => [`${u.kind}: ${u.name}`, u.in === 0 ? 'Today' : `In ${u.in} days`, '#customers']),
   ].filter(Boolean);
 
+  const sales = el('b', { className: 'hero-value' }, rupees(data.todaySales));
+  // The figure counts up once; people who ask for less motion see it at once.
+  if (data.todaySales > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min((now - start) / 450, 1);
+      sales.textContent = rupees(Math.round(data.todaySales * (1 - (1 - t) ** 3)));
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
   show(
     heading('Today'),
     rateNotice,
@@ -38,7 +50,7 @@ export async function dashboard() {
     el('div', { className: 'overview' },
     el('section', { className: 'hero', 'aria-label': 'Sales' }, brilliant(),
       el('div', {}, el('p', { className: 'hero-label' }, 'Sales today'),
-        el('b', { className: 'hero-value' }, rupees(data.todaySales)),
+        sales,
         el('p', { className: 'hero-label' }, `${data.todayBills} ${data.todayBills === 1 ? 'bill' : 'bills'}`)),
       el('div', {}, el('p', { className: 'hero-label' }, 'Last 14 days'), bars, days,
         quiet && el('p', { className: 'hero-label hero-quiet' }, 'No sales in the last 14 days. Bars appear as you bill.'))),
