@@ -51,7 +51,9 @@ function sendJson(res, status, data) {
 }
 
 // demoLogins is set only by src/demo/server.js; the shop server never publishes any login.
-export function createApp(db, { getSpot = fetchSpotInr, now = () => new Date(), demoLogins = null } = {}) {
+export function createApp(db, {
+  getSpot = fetchSpotInr, now = () => new Date(), demoLogins = null, secureCookies = false,
+} = {}) {
   const ctx = createContext(db, now);
   ctx.getSpot = getSpot;
   ctx.demoLogins = demoLogins;
@@ -60,7 +62,7 @@ export function createApp(db, { getSpot = fetchSpotInr, now = () => new Date(), 
   // access: 'public' | 'user' (any login) | 'admin'
   const route = (method, path, access, handler) =>
     routes.push({ method, pattern: new RegExp(`^${path.replaceAll(':id', '(\\d+)')}$`), access, handler });
-  admin(ctx, route, sessions);
+  admin(ctx, route, sessions, secureCookies);
   for (const register of [catalog, sales, services, office, reports]) register(ctx, route);
   const files = staticFiles();
 

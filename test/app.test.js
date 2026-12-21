@@ -22,6 +22,21 @@ test('pricing, GST, old gold, interest and dates', () => {
   assert.equal(billing.financialYear(new Date('2026-03-31T19:00:00Z')), '2026-27');
 });
 
+test('secure cookie option marks sign-in cookies Secure', async (t) => {
+  const server = createApp(openDb(':memory:'), { secureCookies: true });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/setup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'owner', password: 'test-password-123' }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('set-cookie'), /; Secure(?:;|$)/);
+});
+
 test('the whole shop flow keeps balanced, permanent books', async (t) => {
   const db = openDb(':memory:');
   let clock = new Date('2026-12-01T10:00:00Z');

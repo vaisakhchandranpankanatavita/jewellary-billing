@@ -12,10 +12,10 @@ function password(value) {
   return result;
 }
 
-export default function admin(ctx, route, sessions) {
+export default function admin(ctx, route, sessions, secureCookies = false) {
   const { all, one, run, insert, must, unique, tx, shopSettings } = ctx;
   const publicUser = (u) => ({ id: u.id, username: u.username, role: u.role });
-  const cookie = (value, extra = '') => `sid=${value}; HttpOnly; SameSite=Strict; Path=/${extra}`;
+  const cookie = (value, extra = '') => `sid=${value}; HttpOnly; SameSite=Strict; Path=/${secureCookies ? '; Secure' : ''}${extra}`;
   const signIn = (res, user) => {
     res.setHeader('Set-Cookie', cookie(sessions.start(user.id)));
     return publicUser(user);
