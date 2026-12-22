@@ -35,6 +35,8 @@ const ICON = {
   heart: '<path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1z"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  left: '<path d="m15 5-7 7 7 7"/>',
+  right: '<path d="m9 5 7 7-7 7"/>',
   pause: '<path d="M9 6v12M15 6v12"/>',
   play: '<path d="m9 6 9 6-9 6z"/>',
 };
@@ -298,21 +300,97 @@ function ledgerBand(products) {
     el('div', {}, el('p', { className: 'ledger-total' }, rupees(p.pricing.total_price)), ...ledger(p))));
 }
 
+// What the shop does for every order. Each line is true of the site as it works today.
+function assurances() {
+  const items = [
+    ['Price shown in full', 'Metal, making, stones and GST on every piece', '#/rates'],
+    ['Free insured delivery', 'On orders over ₹10,000 before GST', '#/collections/gold'],
+    ['Video call or visit', 'See a piece before you decide', '#/appointment'],
+    ['Monthly savings', 'From ₹500 a month, up to 11 months', '#/schemes'],
+  ];
+  return el('ul', { className: 'assurances' }, ...items.map(([title, text, href]) =>
+    el('li', {}, el('a', { href }, el('b', {}, title), el('span', {}, text)))));
+}
+
+function categories(collections) {
+  const filled = collections.filter((c) => c.pieces.length);
+  if (!filled.length) return null;
+  const used = new Set(); // a different photo for each, where there is one to spare
+  return el('section', { className: 'section tight' }, el('h2', {}, 'Shop by collection'),
+    el('ul', { className: 'categories' }, ...filled.map((c) => {
+      const piece = c.pieces.find((p) => !used.has(p.id)) ?? c.pieces[0];
+      used.add(piece.id);
+      return el('li', {}, el('a', { href: `#/collections/${c.slug}` },
+        el('img', { src: imageFor(piece), alt: '', loading: 'lazy' }),
+        el('b', {}, c.name), el('span', {}, `${c.pieces.length} ${c.pieces.length === 1 ? 'piece' : 'pieces'}`)));
+    })));
+}
+
+// A row that scrolls sideways by touch, trackpad, keyboard or the two buttons.
+function rail(label, cards) {
+  const track = el('div', { className: 'rail', tabIndex: 0, role: 'group', 'aria-label': label }, ...cards);
+  const step = (way) => () => track.scrollBy({ left: way * track.clientWidth * 0.8 });
+  const back = el('button', { type: 'button', className: 'rail-btn', 'aria-label': 'Show earlier pieces', onclick: step(-1) }, icon('left'));
+  const next = el('button', { type: 'button', className: 'rail-btn', 'aria-label': 'Show more pieces', onclick: step(1) }, icon('right'));
+  const sync = () => {
+    const end = track.scrollWidth - track.clientWidth;
+    back.disabled = track.scrollLeft <= 1;
+    next.disabled = track.scrollLeft >= end - 1;
+    back.parentElement.hidden = end <= 1;
+  };
+  track.addEventListener('scroll', sync, { passive: true });
+  new ResizeObserver(sync).observe(track);
+  return el('div', {}, el('div', { className: 'rail-controls' }, back, next), track);
+}
+
+function budget(products) {
+  const bands = [
+    ['Under ₹50,000', (v) => v < 5000000],
+    ['₹50,000 to ₹1,50,000', (v) => v >= 5000000 && v <= 15000000],
+    ['Above ₹1,50,000', (v) => v > 15000000],
+  ].map(([label, fits]) => [label, products.filter((p) => fits(p.pricing.total_price)).sort((a, b) => a.pricing.total_price - b.pricing.total_price)])
+    .filter(([, list]) => list.length);
+  if (!bands.length) return null;
+  const holder = el('div');
+  const tabs = bands.map(([label, list]) => button(label, (e) => show(e.currentTarget, label, list), 'chip'));
+  function show(tab, label, list) {
+    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
+    holder.replaceChildren(rail(label, list.map((p) => productCard(p))));
+  }
+  // Open on the fullest range, so the row never starts with a single piece.
+  const first = bands.indexOf(bands.reduce((a, b) => (b[1].length > a[1].length ? b : a)));
+  show(tabs[first], ...bands[first]);
+  return el('section', { className: 'section tight' }, el('h2', {}, 'Shop by budget'),
+    el('div', { className: 'filter-set budget-set' }, ...tabs), holder);
+}
+
+function rateStrip() {
+  const rows = ['24K', '22K', '18K', '14K'].map((p) => state.rates.find((r) => r.purity === p)).filter(Boolean);
+  if (!rows.length) return null;
+  return el('section', { className: 'rate-strip' }, el('div', { className: 'section' },
+    el('h2', {}, "Today's gold rate"),
+    el('dl', {}, ...rows.map((r) => el('div', {}, el('dt', {}, `${r.purity} a gram`), el('dd', {}, rupees(r.paise_per_gram))))),
+    link('#/rates', 'See all rates')));
+}
+
 async function renderHome() {
   if (!app.querySelector('.hero')) app.replaceChildren(hero());
   const [{ collections }, { products }] = await Promise.all([api('/api/sf/collections'), api('/api/sf/products')]);
-  const shown = ['diamond', 'gold', 'daily-wear'];
+  const withPieces = products.length ? await Promise.all(collections.map(async (c) => (
+    { ...c, pieces: (await api(`/api/sf/products?collection=${encodeURIComponent(c.slug)}`)).products }))) : [];
   app.replaceChildren(...[
     app.querySelector('.hero') ?? hero(),
+    assurances(),
+    categories(withPieces),
+    products.length ? shelf(products) : null,
+    budget(products),
     el('section', { className: 'section' },
       el('div', { className: 'spread' },
         el('h2', {}, 'Made to be worn, not kept in a locker'),
         plate('diamond', 'pendant', 'Pear-cut diamond pendant on a fine gold chain', 'Diamond', 'Certified stones, set in gold'),
         plate('daily-wear', 'rings', 'Slim gold rings and a bracelet on a hand in water', 'Daily wear', 'Light pieces for every day'),
-        plate('gold', 'bangles', 'Stack of plain, twisted and patterned gold bangles on silk', 'Gold', '22K and 18K, hallmarked')),
-      el('nav', { className: 'more-collections', 'aria-label': 'More collections' },
-        ...collections.filter((c) => !shown.includes(c.slug)).map((c) => el('a', { href: `#/collections/${c.slug}` }, c.name)))),
-    products.length ? shelf(products) : null,
+        plate('gold', 'bangles', 'Stack of plain, twisted and patterned gold bangles on silk', 'Gold', '22K and 18K, hallmarked'))),
+    rateStrip(),
     ledgerBand(products),
     el('section', { className: 'section' }, el('div', { className: 'service' },
       el('img', { src: '/store/media/dusk.jpg', alt: 'Woman wearing a gold ring, bracelet and pendant at dusk', loading: 'lazy' }),
