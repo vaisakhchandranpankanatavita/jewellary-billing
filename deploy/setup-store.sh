@@ -3,7 +3,7 @@
 # billing site. Backs up the database, updates the app, then adds an Apache site and HTTPS.
 #   bash setup-store.sh          (optionally CERT_EMAIL=... for certificate expiry notices)
 set -euo pipefail
-DOMAIN="${DOMAIN:-jewelerryshopping.serieux.in}"
+DOMAIN="${DOMAIN:-jewelerryshopping.145.223.18.106.sslip.io}"   # sslip.io names resolve to the IP inside them
 SERVER_IP="${SERVER_IP:-145.223.18.106}"
 APP=/var/www/jewellery.serieux.in    # folder the live billing service runs from
 REPO=https://github.com/vaisakhchandranpankanatavita/jewellary-billing.git

@@ -113,33 +113,37 @@ export async function seedStorefront(base) {
   const [admin] = DEMO_LOGINS;
   await call('/api/login', { username: admin.username, password: admin.password });
 
-  if (!(await call('/api/sf/admin/products')).products.length) {
+  // Sample pieces named after the photographs in public/store/media/products. Weights and prices are made up.
+  const existing = (await call('/api/sf/admin/products')).products;
+  if (!existing.some((p) => p.slug === 'sapphire-halo-ring')) {
+    // Demo databases made before the photographs keep their old pieces, hidden.
+    for (const old of existing.filter((p) => p.active)) await call(`/api/sf/admin/products/${old.id}/toggle`, {});
     const { collections } = await call('/api/sf/admin/collections');
     const idOf = (slug) => collections.find((c) => c.slug === slug).id;
-    // slug, name, purity, grams, making %, stones in rupees, collections, featured
+    // slug, name, purity, grams, making %, stones in rupees, carat, collections, featured, description, second photo
     const pieces = [
-      ['lakshmi-haram', 'Lakshmi haram', '22K', 32.5, 14, 0, ['gold', 'temple', 'bridal'], true],
-      ['temple-jimikki', 'Temple jimikki', '22K', 8.2, 13, 1800, ['gold', 'temple'], true],
-      ['kasu-mala', 'Kasu mala', '22K', 24, 12, 0, ['gold', 'bridal'], true],
-      ['nagapadam-necklace', 'Nagapadam necklace', '22K', 18.6, 15, 0, ['gold', 'temple', 'bridal'], true],
-      ['everyday-band', 'Everyday band', '22K', 3.1, 9, 0, ['gold', 'daily-wear'], true],
-      ['leaf-studs', 'Leaf studs', '18K', 2.4, 12, 0, ['gold', 'daily-wear'], true],
-      ['solitaire-ring', 'Solitaire ring', '18K', 3.6, 14, 42000, ['diamond'], true],
-      ['diamond-pendant', 'Diamond drop pendant', '18K', 2.9, 14, 28000, ['diamond', 'daily-wear'], true],
-      ['rope-chain', 'Rope chain', '22K', 16.2, 8, 0, ['gold', 'men'], false],
-      ['kada-bangle', 'Plain kada', '22K', 21, 9, 0, ['gold', 'men'], false],
-      ['kids-bangle-pair', 'Kids bangle pair', '22K', 6.4, 10, 0, ['gold', 'kids'], false],
-      ['kids-studs', 'Kids star studs', '18K', 1.2, 12, 0, ['kids'], false],
+      ['pearl-studs', 'Pearl studs', '18K', 1.8, 14, 6500, 0, ['gold', 'daily-wear', 'kids'], false, 'Round freshwater pearls on gold posts.'],
+      ['tennis-bracelet', 'Diamond tennis bracelet', '18K', 11.4, 16, 215000, 3, ['diamond', 'bridal'], false, 'A flexible line of round diamonds in yellow gold.'],
+      ['eternity-band', 'Pave eternity band', '18K', 3.2, 16, 58000, 0.9, ['diamond', 'daily-wear'], true, 'Rose gold, set with small diamonds all the way round.'],
+      ['ruby-teardrop', 'Ruby teardrop necklace', '18K', 6.8, 16, 124000, 0.6, ['gold', 'bridal'], true, 'A pear-cut ruby in a halo of diamonds.'],
+      ['coin-necklace', 'Layered coin necklace', '22K', 9.6, 13, 0, 0, ['gold', 'daily-wear'], true, 'Three fine chains, the longest with a small gold coin.'],
+      ['pearl-hoops', 'Pearl drop hoops', '22K', 5.4, 13, 9800, 0, ['gold', 'daily-wear'], true, 'Polished hoops with pearls that lift off.', true],
+      ['bangle-set', 'Gold bangle set', '22K', 38.5, 11, 0, 0, ['gold', 'bridal'], true, 'Plain, twisted and patterned bangles to stack.'],
+      ['emerald-drops', 'Emerald drop earrings', '18K', 7.9, 18, 186000, 1.8, ['diamond', 'bridal'], true, 'Pear-cut emeralds and diamonds in white gold.', true],
+      ['sapphire-halo-ring', 'Sapphire halo ring', '18K', 4.1, 16, 92000, 0.7, ['diamond'], true, 'An oval sapphire in a halo of diamonds, white gold.'],
+      ['round-diamond-pendant', 'Round diamond pendant', '18K', 2.9, 14, 28000, 0.3, ['diamond', 'daily-wear'], true, 'One round diamond on a fine gold chain.', true, 'diamond-pendant'],
+      ['diamond-solitaire-ring', 'Diamond solitaire ring', '18K', 3.6, 14, 142000, 1, ['diamond'], true, 'A single round diamond on a slim white gold band.', true, 'solitaire-ring'],
     ];
-    for (const [slug, name, purity, weight, making, stones, slugs, featured] of pieces) {
-      const diamond = slugs.includes('diamond');
-      await call('/api/sf/admin/products', {
-        slug, name, purity, metal: diamond ? 'diamond' : 'gold', netWeight: weight, grossWeight: weight,
-        makingType: 'percent', makingValue: making, stoneValue: stones,
-        diamondCarat: diamond ? 0.3 : 0, diamondColour: diamond ? 'F' : '', diamondClarity: diamond ? 'VS1' : '',
-        shortDesc: 'Sample piece for demonstration only.', bisHallmark: true, active: true, featured,
+    for (const [slug, name, purity, weight, making, stones, carat, slugs, featured, shortDesc, styled, photo = slug] of pieces) {
+      const { id } = await call('/api/sf/admin/products', {
+        slug, name, purity, metal: slugs.includes('diamond') ? 'diamond' : 'gold', netWeight: weight, grossWeight: weight,
+        makingType: 'percent', makingValue: making, stoneValue: stones, diamondCarat: carat,
+        shortDesc, fullDesc: 'Sample piece for demonstration only.', bisHallmark: true, active: true, featured,
         collectionIds: slugs.map(idOf),
       });
+      for (const [sortOrder, file] of [photo, styled && `${photo}-styled`].filter(Boolean).entries()) {
+        await call(`/api/sf/admin/products/${id}/media`, { url: `/store/media/products/${file}.jpg`, sortOrder });
+      }
     }
   }
   // Sample delivery areas so checkout can be tried.

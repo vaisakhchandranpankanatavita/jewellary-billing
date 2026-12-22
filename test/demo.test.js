@@ -21,7 +21,7 @@ test('demo data loads, both logins work and the books balance', async (t) => {
   await seedStorefront(base);
   await seedStorefront(base); // a restart must not add the pieces twice
   const store = await (await fetch(`${base}/api/sf/products`)).json();
-  assert.equal(store.products.length, 12);
+  assert.equal(store.products.length, 11);
   assert.ok(store.products.every((p) => p.pricing.total_price > 0));
   for (const { username, password, role } of DEMO_LOGINS) {
     const response = await fetch(`${base}/api/login`, {

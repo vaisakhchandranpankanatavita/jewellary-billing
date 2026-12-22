@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS sf_product_media (
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 
+-- Uploaded photos live in the database, so updates keep them and the backup includes them.
+-- AUTOINCREMENT: browsers cache a photo by its number for good, so a number is never used again.
+CREATE TABLE IF NOT EXISTS sf_images (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL,
+  data BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sf_product_collections (
   product_id INTEGER NOT NULL REFERENCES sf_products(id),
   collection_id INTEGER NOT NULL REFERENCES sf_collections(id),
@@ -188,6 +196,17 @@ CREATE TABLE IF NOT EXISTS sf_scheme_installments (
   id INTEGER PRIMARY KEY,
   online_scheme_id INTEGER NOT NULL REFERENCES sf_online_schemes(id),
   amount INTEGER NOT NULL,
+  razorpay_payment_id TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+-- One row per scheme payment started. scheme_id stays empty until the first month is paid.
+CREATE TABLE IF NOT EXISTS sf_scheme_payments (
+  razorpay_order_id TEXT PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES sf_customers(id),
+  scheme_id INTEGER REFERENCES sf_online_schemes(id),
+  monthly INTEGER NOT NULL,
+  months INTEGER NOT NULL,
   razorpay_payment_id TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );

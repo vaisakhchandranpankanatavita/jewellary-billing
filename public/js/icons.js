@@ -11,6 +11,8 @@ const PATHS = {
   check: 'M4 4h16v16H4zM8 12l3 3 5-6',
   rates: 'M3 17l6-6 4 4 8-9M15 6h6v6',
   orders: 'M5 4h14v17H5zM9 4V2h6v2M9 11h6M9 15h6',
+  store: 'M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6',
+  weborders: 'M5 8h14l1 13H4zM8.5 11V7a3.5 3.5 0 017 0v4',
   repairs: 'M14 6a4 4 0 005 5l-9 9a2.8 2.8 0 01-4-4l9-9zM14 6l3-3a4 4 0 014 4l-3 3',
   karigars: 'M4 20l9-9M11 5l8 8M14 2l8 8-3 3-8-8z',
   schemes: 'M12 3c4 0 8 1 8 3s-4 3-8 3-8-1-8-3 4-3 8-3zM4 6v6c0 2 4 3 8 3s8-1 8-3V6M4 12v6c0 2 4 3 8 3s8-1 8-3v-6',

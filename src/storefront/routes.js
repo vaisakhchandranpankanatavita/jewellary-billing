@@ -1,14 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import { indiaDay, GST_PERCENT } from '../billing.js';
-import { HttpError, bad, conflict, text, optional, oneOf, money, positiveMoney, scaled, day } from '../lib/input.js';
+import { indiaDay, GST_PERCENT, PURITIES } from '../billing.js';
+import { HttpError, bad, conflict, text, optional, oneOf, money, scaled } from '../lib/input.js';
 import { livePrice } from './pricing.js';
-import { createOrder, verifySignature, checkoutOptions } from './razorpay.js';
-import { sendOtp, notifyOrderConfirmed, notifyOrderDispatched, notifyOrderDelivered, notifySchemeDue } from './notify.js';
+import { whatsappReady, sendOtp, notifyOrderConfirmed, notifyOrderDispatched, notifyOrderDelivered, notifySchemeDue } from './notify.js';
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const OTP_MS = 10 * 60 * 1000;
 
-export default function storefront(db, ctx, route) {
+// A piece tied to a stock item leaves the store when that item is sold or removed.
+const ON_SALE = "p.active = 1 AND (p.item_id IS NULL OR EXISTS (SELECT 1 FROM items i WHERE i.id = p.item_id AND i.status = 'in_stock'))";
+
+export default function storefront(db, ctx, route, readPhoto) {
+  const { payments } = ctx;
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -46,11 +49,12 @@ export default function storefront(db, ctx, route) {
 
   function productWithPricing(product) {
     const rates = ctx.rateMap();
-    return { ...product, pricing: livePrice(product, rates) };
+    const media = all('SELECT kind, url FROM sf_product_media WHERE product_id = ? ORDER BY sort_order', product.id);
+    return { ...product, media, pricing: livePrice(product, rates) };
   }
 
   function fullProduct(id) {
-    const p = one('SELECT * FROM sf_products WHERE id = ? AND active = 1', Number(id));
+    const p = one(`SELECT p.* FROM sf_products p WHERE p.id = ? AND ${ON_SALE}`, Number(id));
     if (!p) throw new HttpError(404, 'Product not found');
     const media = all('SELECT * FROM sf_product_media WHERE product_id = ? ORDER BY sort_order', p.id);
     const collections = all(
@@ -60,14 +64,26 @@ export default function storefront(db, ctx, route) {
     return { ...productWithPricing(p), media, collections };
   }
 
+  // The demo prints sign-in codes in its own window instead of sending them.
+  const canSendCodes = whatsappReady || Boolean(ctx.demoLogins);
+
   // ---- Catalogue (public) ----
+
+  // Only what a shop prints on its signboard; the full settings stay behind a login.
+  route('GET', '/api/sf/shop', 'public', () => {
+    const rows = all("SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone')");
+    return {
+      ...Object.fromEntries(rows.map((r) => [r.key, r.value])),
+      online_payment: payments.ready, sign_in: canSendCodes,
+    };
+  });
 
   route('GET', '/api/sf/collections', 'public', () => ({
     collections: all('SELECT * FROM sf_collections WHERE active = 1 ORDER BY sort_order'),
   }));
 
   route('GET', '/api/sf/products', 'public', ({ query }) => {
-    const wheres = ['p.active = 1'];
+    const wheres = [ON_SALE];
     const args = [];
 
     const collection = query.get('collection');
@@ -115,12 +131,18 @@ export default function storefront(db, ctx, route) {
   // ---- Auth ----
 
   route('POST', '/api/sf/otp/send', 'public', async ({ body }) => {
+    if (!canSendCodes) throw new HttpError(503, 'Online sign-in is not open yet. Please contact the showroom.');
     const phone = text(body.phone, 'Phone', { max: 15 }).replace(/\s/g, '');
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const expires_at = new Date(Date.now() + OTP_MS).toISOString();
     run('DELETE FROM sf_otp WHERE phone = ?', phone);
     insert('sf_otp', { phone, code, expires_at, used: 0 });
-    await sendOtp(phone, code);
+    try {
+      await sendOtp(phone, code);
+    } catch (error) {
+      console.error(error.message);
+      throw new HttpError(502, 'The code could not be sent. Check the number and try again.');
+    }
     return { ok: true };
   });
 
@@ -152,7 +174,7 @@ export default function storefront(db, ctx, route) {
   const publicCustomer = (c) => ({
     id: c.id, phone: c.phone, name: c.name, email: c.email,
     address_line: c.address_line, city: c.city, state: c.state, pincode: c.pincode,
-    whatsapp_opt_in: c.whatsapp_opt_in, email_opt_in: c.email_opt_in,
+    whatsapp_opt_in: c.whatsapp_opt_in, email_opt_in: c.email_opt_in, has_pan: Boolean(c.pan),
   });
 
   route('GET', '/api/sf/me', 'public', ({ req }) => {
@@ -165,7 +187,7 @@ export default function storefront(db, ctx, route) {
     const row = {
       name: optional(body.name, 'Name'),
       email: optional(body.email, 'Email', 200),
-      pan: optional(body.pan, 'PAN', 10).toUpperCase(),
+      pan: optional(body.pan, 'PAN', 10).toUpperCase() || c.pan, // the form never shows a saved PAN
       address_line: optional(body.address_line, 'Address'),
       city: optional(body.city, 'City', 60),
       state: optional(body.state, 'State', 60),
@@ -187,8 +209,7 @@ export default function storefront(db, ctx, route) {
       `SELECT p.*, w.added_at FROM sf_wishlist w JOIN sf_products p ON p.id = w.product_id WHERE w.customer_id = ?`,
       c.id,
     );
-    const rates = ctx.rateMap();
-    return { wishlist: rows.map((p) => ({ ...p, pricing: livePrice(p, rates) })) };
+    return { wishlist: rows.map(productWithPricing) };
   });
 
   route('POST', '/api/sf/wishlist/:id', 'public', ({ params, req }) => {
@@ -235,13 +256,14 @@ export default function storefront(db, ctx, route) {
     if (!customer_id && session_key) {
       res.setHeader('Set-Cookie', `sfcart=${session_key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`);
     }
-    const product = one('SELECT * FROM sf_products WHERE id = ? AND active = 1', Number(body.productId));
+    const product = one(`SELECT p.* FROM sf_products p WHERE p.id = ? AND ${ON_SALE}`, Number(body.productId));
     if (!product) throw new HttpError(404, 'Product not found');
     const rates = ctx.rateMap();
     const { total_price } = livePrice(product, rates);
     const where = customer_id ? 'customer_id = ?' : 'session_key = ?';
     const arg = customer_id ?? session_key;
     const existing = one(`SELECT id FROM sf_cart WHERE ${where} AND product_id = ?`, arg, product.id);
+    if (existing && product.item_id) return { ok: true }; // there is only one of it
     if (existing) {
       run('UPDATE sf_cart SET quantity = quantity + 1 WHERE id = ?', existing.id);
     } else {
@@ -260,7 +282,7 @@ export default function storefront(db, ctx, route) {
 
   // ---- Checkout ----
 
-  function cartTotal(cartItems, rateMap, coupon) {
+  function cartTotal(cartItems, rateMap, coupon, fulfillment) {
     const subtotal = cartItems.reduce((s, i) => s + livePrice(i, rateMap).base_price * i.quantity, 0);
     let couponDiscount = 0;
     if (coupon) {
@@ -269,27 +291,40 @@ export default function storefront(db, ctx, route) {
     }
     const taxable = subtotal - couponDiscount;
     const gst = Math.round((taxable * GST_PERCENT) / 100);
-    const shipping = coupon?.kind === 'free_shipping' ? 0 : (subtotal > 1000000 ? 0 : 15000);
-    const total = taxable + gst + shipping;
-    return { subtotal, couponDiscount, taxable, gst, shipping, total };
+    const free = fulfillment === 'pickup' || coupon?.kind === 'free_shipping' || subtotal > 1000000;
+    const shipping = free ? 0 : 15000;
+    return { subtotal, couponDiscount, taxable, gst, shipping, total: taxable + gst + shipping };
   }
+
+  const shopName = () => ctx.shopSettings().shop_name || 'Jewellery store';
 
   route('POST', '/api/sf/checkout/init', 'public', async ({ body, req }) => {
     const c = requireSfCustomer(req);
-    const { customer_id, session_key } = cartKey(req, c);
-    const where = customer_id ? 'customer_id = ?' : 'session_key = ?';
     const cartItems = all(
-      `SELECT ci.*, p.purity, p.net_weight, p.making_type, p.making_value, p.stone_value
-       FROM sf_cart ci JOIN sf_products p ON p.id=ci.product_id WHERE ci.${where}`,
-      customer_id ?? session_key,
+      `SELECT ci.product_id, ci.quantity, p.name, p.purity, p.net_weight, p.making_type, p.making_value, p.stone_value,
+         p.item_id, (${ON_SALE}) AS on_sale
+       FROM sf_cart ci JOIN sf_products p ON p.id=ci.product_id WHERE ci.customer_id = ?`, c.id,
     );
     if (!cartItems.length) throw bad('Your cart is empty');
+    const gone = cartItems.find((i) => !i.on_sale || (i.item_id && i.quantity > 1));
+    if (gone) throw conflict(`${gone.name} is no longer available${gone.on_sale ? ' in that quantity' : ''}. Remove it from your cart to continue.`);
+    const rates = ctx.rateMap();
+    if (cartItems.some((i) => !rates[i.purity])) {
+      throw new HttpError(503, "Today's metal rate is not set yet, so we cannot take this order. Please try again later.");
+    }
 
-    const pincode = text(body.pincode ?? c.pincode, 'Pincode', { max: 6 });
     const fulfillment = oneOf(body.fulfillment ?? 'ship', ['ship', 'pickup'], 'Fulfillment');
-    if (fulfillment === 'ship') {
-      const pin = one('SELECT * FROM sf_pincodes WHERE pincode = ?', pincode);
-      if (!pin?.serviceable) throw bad(`We don't deliver to pincode ${pincode} yet`);
+    const ship = fulfillment === 'ship';
+    const address = {
+      ship_name: text(body.ship_name, 'Name'),
+      ship_phone: text(body.ship_phone, 'Phone', { max: 15 }),
+      ship_line: text(ship ? body.ship_line : '', 'Address', { required: ship }),
+      ship_city: text(ship ? body.ship_city : '', 'City', { required: ship, max: 60 }),
+      ship_state: text(ship ? body.ship_state : '', 'State', { required: ship, max: 60 }),
+      ship_pincode: text(ship ? body.pincode : '', 'Pincode', { required: ship, max: 6 }),
+    };
+    if (ship && !one('SELECT 1 FROM sf_pincodes WHERE pincode = ? AND serviceable = 1', address.ship_pincode)) {
+      throw bad(`We don't deliver to pincode ${address.ship_pincode} yet`);
     }
 
     let coupon = null;
@@ -301,90 +336,109 @@ export default function storefront(db, ctx, route) {
       if (coupon.valid_to && now > coupon.valid_to) throw bad('Coupon has expired');
       if (coupon.max_uses && coupon.uses >= coupon.max_uses) throw bad('Coupon usage limit reached');
     }
+    const totals = cartTotal(cartItems, rates, coupon, fulfillment);
+    if (coupon && totals.subtotal < coupon.min_order) throw bad('Your order is below the minimum for this coupon');
 
-    const rates = ctx.rateMap();
-    const totals = cartTotal(cartItems, rates, coupon);
-
-    if (totals.total >= 20000000 && !c.pan) throw bad('Add your PAN for orders of ₹2,00,000 or more');
+    const pan = optional(body.pan, 'PAN', 10).toUpperCase() || c.pan;
+    if (pan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)) throw bad('PAN must look like ABCDE1234F');
+    if (totals.total >= 20000000 && !pan) throw bad('Add your PAN for orders of ₹2,00,000 or more');
+    if (pan !== c.pan) run('UPDATE sf_customers SET pan = ? WHERE id = ?', pan, c.id);
 
     const number = nextOrderNumber();
-    const rzOrder = await createOrder({ amount: totals.total, receipt: number });
+    const rzOrder = await payments.createOrder({ amount: totals.total, receipt: number });
 
-    const orderId = insert('sf_orders', {
-      number, customer_id: c.id, fulfillment,
-      ship_name: optional(body.ship_name, 'Name'),
-      ship_phone: optional(body.ship_phone, 'Phone', 15),
-      ship_line: optional(body.ship_line, 'Address'),
-      ship_city: optional(body.ship_city, 'City', 60),
-      ship_state: optional(body.ship_state, 'State', 60),
-      ship_pincode: pincode,
-      pan: c.pan,
-      razorpay_order_id: rzOrder.id,
-      coupon_code: coupon?.code ?? '',
-      coupon_discount: totals.couponDiscount,
-      subtotal: totals.subtotal,
-      shipping: totals.shipping,
-      taxable: totals.taxable,
-      cgst: c.state?.toUpperCase() === 'KERALA' ? Math.floor(totals.gst / 2) : 0,
-      sgst: c.state?.toUpperCase() === 'KERALA' ? totals.gst - Math.floor(totals.gst / 2) : 0,
-      igst: c.state?.toUpperCase() !== 'KERALA' ? totals.gst : 0,
-      total: totals.total,
-      created_at: stamp(),
+    // GST follows where the piece is handed over: here for pick up, otherwise the delivery state.
+    const local = !ship || address.ship_state.toUpperCase() === 'KERALA';
+    const half = Math.floor(totals.gst / 2);
+    const orderId = ctx.tx(() => {
+      const id = insert('sf_orders', {
+        number, customer_id: c.id, fulfillment, ...address, pan,
+        razorpay_order_id: rzOrder.id,
+        coupon_code: coupon?.code ?? '', coupon_discount: totals.couponDiscount,
+        subtotal: totals.subtotal, shipping: totals.shipping, taxable: totals.taxable,
+        cgst: local ? half : 0, sgst: local ? totals.gst - half : 0, igst: local ? 0 : totals.gst,
+        total: totals.total, created_at: stamp(),
+      });
+      for (const item of cartItems) {
+        const pricing = livePrice(item, rates);
+        insert('sf_order_lines', {
+          order_id: id, product_id: item.product_id,
+          name: item.name, purity: item.purity, net_weight: item.net_weight,
+          rate_paise: pricing.rate_per_gram, making_type: item.making_type, making_value: item.making_value,
+          stone_value: item.stone_value, quantity: item.quantity,
+          unit_price: pricing.base_price, total_price: pricing.base_price * item.quantity,
+        });
+      }
+      return id;
     });
 
-    for (const item of cartItems) {
-      const pricing = livePrice(item, rates);
-      insert('sf_order_lines', {
-        order_id: orderId, product_id: item.product_id,
-        name: item.name, purity: item.purity, net_weight: item.net_weight,
-        rate_paise: pricing.rate_per_gram,
-        making_type: item.making_type, making_value: item.making_value,
-        stone_value: item.stone_value, quantity: item.quantity,
-        unit_price: pricing.base_price, total_price: pricing.base_price * item.quantity,
-      });
-    }
-
     return {
-      orderId, number,
-      checkout: checkoutOptions({ razorpayOrderId: rzOrder.id, amount: totals.total, customerName: c.name, customerPhone: c.phone }),
-      totals,
+      orderId, number, totals,
+      checkout: payments.checkoutOptions({
+        orderId: rzOrder.id, amount: totals.total, shopName: shopName(), description: `Order ${number}`,
+        customer: { name: address.ship_name, phone: address.ship_phone },
+      }),
     };
   });
 
+  // Safe to call twice: only the first call changes anything.
+  async function markPaid(order, paymentId) {
+    const changed = ctx.tx(() => {
+      const { changes } = run(
+        `UPDATE sf_orders SET payment_status='paid', razorpay_payment_id=?, payment_mode='Razorpay',
+         status='confirmed', confirmed_at=? WHERE id=? AND payment_status='pending'`, paymentId, stamp(), order.id,
+      );
+      if (!changes) return false;
+      run('UPDATE sf_orders SET invoice_number=? WHERE id=?', ctx.nextNumber('WINV'), order.id);
+      if (order.coupon_code) run('UPDATE sf_coupons SET uses=uses+1 WHERE code=?', order.coupon_code);
+      const bought = 'SELECT product_id FROM sf_order_lines WHERE order_id=?';
+      run(`DELETE FROM sf_cart WHERE customer_id=? AND product_id IN (${bought})`, order.customer_id, order.id);
+      // A single stock piece cannot be sold online twice. It stays in stock until it is billed.
+      run(`UPDATE sf_products SET active=0 WHERE item_id IS NOT NULL AND id IN (${bought})`, order.id);
+      return true;
+    });
+    const paid = one('SELECT * FROM sf_orders WHERE id=?', order.id);
+    if (changed) {
+      await notifyOrderConfirmed(one('SELECT * FROM sf_customers WHERE id=?', order.customer_id), paid)
+        .catch((error) => console.error(error.message));
+    }
+    return paid;
+  }
+
   route('POST', '/api/sf/checkout/confirm', 'public', async ({ body, req }) => {
     const c = requireSfCustomer(req);
-    const order = one('SELECT * FROM sf_orders WHERE id = ? AND customer_id = ?', Number(body.orderId), c.id);
+    const order = one('SELECT * FROM sf_orders WHERE id = ? AND customer_id = ?', Number(body.orderId) || 0, c.id);
     if (!order) throw new HttpError(404, 'Order not found');
     if (order.payment_status === 'paid') return { order };
-
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
-    if (!verifySignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
-      throw bad('Payment verification failed');
-    }
-
-    const number = ctx.nextNumber('WINV');
-    run(
-      `UPDATE sf_orders SET payment_status='paid', razorpay_payment_id=?, payment_mode='Razorpay',
-       status='confirmed', confirmed_at=?, invoice_number=? WHERE id=?`,
-      razorpay_payment_id, stamp(), number, order.id,
-    );
-
-    if (order.coupon_code) run('UPDATE sf_coupons SET uses=uses+1 WHERE code=?', order.coupon_code);
-    if (c.id) run('DELETE FROM sf_cart WHERE customer_id=?', c.id);
-
-    const updated = one('SELECT * FROM sf_orders WHERE id=?', order.id);
-    await notifyOrderConfirmed(c, updated).catch(() => {});
-
-    return { order: updated };
+    return { order: await markPaid(order, await payments.confirm(body, order.razorpay_order_id, order.total)) };
   });
+
+  // Someone may pay and close the page before it reports back, so recent unpaid records are checked with Razorpay.
+  const recent = () => new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  async function settle(rows, amountOf, paid) {
+    if (!payments.ready) return;
+    await Promise.all(rows.map(async (row) => {
+      try {
+        const id = await payments.find(row.razorpay_order_id, amountOf(row));
+        if (id) await paid(row, id);
+      } catch (error) {
+        console.error('Payment check failed:', error.message);
+      }
+    }));
+  }
+  const settleOrders = (where, ...args) => settle(
+    all(`SELECT * FROM sf_orders WHERE payment_status='pending' AND razorpay_order_id<>'' AND created_at > ? ${where}
+         ORDER BY id DESC LIMIT 10`, recent(), ...args), (o) => o.total, markPaid);
 
   // ---- Order history ----
 
-  route('GET', '/api/sf/orders', 'public', ({ req }) => {
+  // Checkouts that were never paid are not orders to the customer.
+  route('GET', '/api/sf/orders', 'public', async ({ req }) => {
     const c = requireSfCustomer(req);
+    await settleOrders('AND customer_id=?', c.id);
     const orders = all(
       `SELECT o.*, COUNT(l.id) AS items FROM sf_orders o
-       LEFT JOIN sf_order_lines l ON l.order_id=o.id WHERE o.customer_id=? GROUP BY o.id ORDER BY o.id DESC`,
+       LEFT JOIN sf_order_lines l ON l.order_id=o.id WHERE o.customer_id=? AND o.payment_status<>'pending' GROUP BY o.id ORDER BY o.id DESC`,
       c.id,
     );
     return { orders };
@@ -403,6 +457,7 @@ export default function storefront(db, ctx, route) {
   route('POST', '/api/sf/orders/:id/dispatch', 'admin', async ({ body, params }) => {
     const order = one('SELECT * FROM sf_orders WHERE id=?', Number(params[0]));
     if (!order) throw new HttpError(404, 'Order not found');
+    if (order.status !== 'confirmed' || order.fulfillment !== 'ship') throw conflict('Only a paid delivery order can be sent');
     run(
       `UPDATE sf_orders SET status='dispatched', courier=?, tracking_id=?, dispatched_at=? WHERE id=?`,
       text(body.courier, 'Courier'), text(body.trackingId, 'Tracking ID'), stamp(), order.id,
@@ -416,21 +471,25 @@ export default function storefront(db, ctx, route) {
   route('POST', '/api/sf/orders/:id/deliver', 'admin', async ({ params }) => {
     const order = one('SELECT * FROM sf_orders WHERE id=?', Number(params[0]));
     if (!order) throw new HttpError(404, 'Order not found');
+    if (order.status !== (order.fulfillment === 'ship' ? 'dispatched' : 'confirmed')) {
+      throw conflict('This order is not ready to be marked as delivered');
+    }
     run(`UPDATE sf_orders SET status='delivered', delivered_at=? WHERE id=?`, stamp(), order.id);
     const c = one('SELECT * FROM sf_customers WHERE id=?', order.customer_id);
     await notifyOrderDelivered(c, order).catch(() => {});
     return { ok: true };
   });
 
-  route('GET', '/api/sf/admin/orders', 'admin', ({ query }) => {
-    const status = query.get('status');
-    const where = status ? 'WHERE o.status=?' : '';
-    const args = status ? [status] : [];
+  route('GET', '/api/sf/admin/orders', 'admin', async () => {
+    await settleOrders('');
     return {
+      online_payment: payments.ready,
       orders: all(
-        `SELECT o.*, c.name AS customer_name, c.phone AS customer_phone FROM sf_orders o
-         JOIN sf_customers c ON c.id=o.customer_id ${where} ORDER BY o.id DESC LIMIT 200`,
-        ...args,
+        `SELECT o.*, c.phone AS customer_phone,
+           (SELECT GROUP_CONCAT(l.name || CASE WHEN l.quantity > 1 THEN ' x ' || l.quantity ELSE '' END, ', ')
+            FROM sf_order_lines l WHERE l.order_id=o.id) AS pieces
+         FROM sf_orders o JOIN sf_customers c ON c.id=o.customer_id
+         WHERE o.payment_status<>'pending' ORDER BY o.id DESC LIMIT 200`,
       ),
     };
   });
@@ -473,56 +532,141 @@ export default function storefront(db, ctx, route) {
     return { id };
   });
 
-  route('GET', '/api/sf/admin/products', 'admin', () => ({
-    products: all(
-      `SELECT p.*, c.name AS collection FROM sf_products p
-       LEFT JOIN sf_collections c ON c.id=p.collection_id ORDER BY p.id DESC`,
-    ),
-  }));
+  route('GET', '/api/sf/admin/products', 'admin', () => {
+    const links = all('SELECT * FROM sf_product_collections');
+    const media = all('SELECT id, product_id, kind, url FROM sf_product_media ORDER BY sort_order, id');
+    const rates = ctx.rateMap();
+    return {
+      products: all(
+        `SELECT p.*, i.tag AS item_tag, i.status AS item_status FROM sf_products p
+         LEFT JOIN items i ON i.id=p.item_id ORDER BY p.id DESC`,
+      ).map((p) => ({
+        ...p,
+        media: media.filter((m) => m.product_id === p.id),
+        collection_ids: links.filter((l) => l.product_id === p.id).map((l) => l.collection_id),
+        price: rates[p.purity] ? livePrice(p, rates).total_price : null,
+      })),
+    };
+  });
 
-  route('POST', '/api/sf/admin/products', 'admin', ({ body }) => {
-    const id = insert('sf_products', {
-      item_id: body.itemId ? Number(body.itemId) : null,
-      slug: text(body.slug, 'Slug', { max: 80 }),
-      name: text(body.name, 'Name'),
-      short_desc: optional(body.shortDesc, 'Short description'),
-      full_desc: optional(body.fullDesc, 'Description', 5000),
-      collection_id: body.collectionId ? Number(body.collectionId) : null,
-      occasion: optional(body.occasion, 'Occasion', 60),
-      metal: oneOf(body.metal ?? 'gold', ['gold', 'silver', 'platinum', 'diamond'], 'Metal'),
-      purity: text(body.purity, 'Purity', { max: 10 }),
-      gross_weight: Number(body.grossWeight ?? 0),
-      net_weight: Number(body.netWeight ?? 0),
-      making_type: oneOf(body.makingType ?? 'per_gram', ['per_gram', 'percent', 'flat'], 'Making type'),
-      making_value: Number(body.makingValue ?? 0),
-      stone_value: money(body.stoneValue ?? 0, 'Stone value'),
-      diamond_carat: Number(body.diamondCarat ?? 0),
-      diamond_colour: optional(body.diamondColour, 'Diamond colour', 10),
-      diamond_clarity: optional(body.diamondClarity, 'Diamond clarity', 10),
-      diamond_cert: optional(body.diamondCert, 'Certificate', 10),
-      diamond_cert_url: optional(body.diamondCertUrl, 'Certificate URL'),
-      bis_hallmark: body.bisHallmark ? 1 : 0,
-      huid: optional(body.huid, 'HUID', 6).toUpperCase(),
-      active: body.active ? 1 : 0,
-      featured: body.featured ? 1 : 0,
-      created_at: stamp(),
-    });
-    if (Array.isArray(body.collectionIds)) {
-      for (const cid of body.collectionIds) {
-        run('INSERT OR IGNORE INTO sf_product_collections (product_id, collection_id) VALUES (?,?)', id, Number(cid));
+  const decimal = (value, label, max) => scaled(value === '' ? 0 : value ?? 0, 1000, label, { max: max * 1000 }) / 1000;
+
+  // Reads the form. When editing, anything not sent keeps its saved value.
+  function productRow(body, old = {}) {
+    const pick = (key, saved, fallback) => body[key] ?? saved ?? fallback;
+    const row = {
+      item_id: Number(pick('itemId', old.item_id, 0)) || null,
+      name: text(pick('name', old.name), 'Name'),
+      short_desc: optional(pick('shortDesc', old.short_desc), 'Short description'),
+      full_desc: optional(pick('fullDesc', old.full_desc), 'Description', 5000),
+      occasion: optional(pick('occasion', old.occasion), 'Occasion', 60),
+      metal: oneOf(pick('metal', old.metal, 'gold'), ['gold', 'silver', 'diamond'], 'Type'),
+      purity: oneOf(pick('purity', old.purity), Object.keys(PURITIES), 'Purity'),
+      gross_weight: decimal(pick('grossWeight', old.gross_weight), 'Gross weight', 100000),
+      net_weight: decimal(pick('netWeight', old.net_weight), 'Net weight', 100000),
+      making_type: oneOf(pick('makingType', old.making_type, 'per_gram'), ['per_gram', 'percent', 'flat'], 'Making charge type'),
+      making_value: decimal(pick('makingValue', old.making_value), 'Making charge', 10000000),
+      stone_value: money(body.stoneValue ?? (old.stone_value ?? 0) / 100, 'Stone value'),
+      diamond_carat: decimal(pick('diamondCarat', old.diamond_carat), 'Carat', 1000),
+      diamond_colour: optional(pick('diamondColour', old.diamond_colour), 'Diamond colour', 10),
+      diamond_clarity: optional(pick('diamondClarity', old.diamond_clarity), 'Diamond clarity', 10),
+      diamond_cert: optional(pick('diamondCert', old.diamond_cert), 'Certificate', 10),
+      bis_hallmark: pick('bisHallmark', old.bis_hallmark) ? 1 : 0,
+      huid: optional(pick('huid', old.huid), 'HUID', 6).toUpperCase(),
+      active: pick('active', old.active) ? 1 : 0,
+      featured: pick('featured', old.featured) ? 1 : 0,
+    };
+    if (!row.net_weight) throw bad('Enter the net weight');
+    if (!row.gross_weight) row.gross_weight = row.net_weight;
+    if (row.net_weight > row.gross_weight) throw bad('Net weight cannot be more than gross weight');
+    if ((row.metal === 'silver') !== row.purity.startsWith('S')) throw bad('The purity does not match the metal');
+    if (row.huid && !/^[A-Z0-9]{6}$/.test(row.huid)) throw bad('HUID must be 6 letters or digits');
+    if (row.item_id && row.item_id !== old.item_id) {
+      if (ctx.must('items', row.item_id, 'Stock item').status !== 'in_stock') throw bad('That stock item is no longer in stock');
+      if (one('SELECT 1 FROM sf_products WHERE item_id=? AND id<>?', row.item_id, old.id ?? 0)) {
+        throw conflict('That stock item is already in the store');
       }
     }
+    return row;
+  }
+  function setCollections(id, collectionIds) {
+    if (!Array.isArray(collectionIds)) return;
+    run('DELETE FROM sf_product_collections WHERE product_id=?', id);
+    for (const cid of collectionIds) {
+      insert('sf_product_collections', { product_id: id, collection_id: ctx.must('sf_collections', cid, 'Collection').id });
+    }
+  }
+  // The web address of a piece comes from its name and never changes afterwards, so shared links keep working.
+  function newSlug(name) {
+    const base = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'piece';
+    let slug = base;
+    for (let n = 2; one('SELECT 1 FROM sf_products WHERE slug=?', slug); n++) slug = `${base}-${n}`;
+    return slug;
+  }
+
+  route('POST', '/api/sf/admin/products', 'admin', ({ body }) => ctx.tx(() => {
+    const row = productRow(body);
+    const slug = body.slug ? text(body.slug, 'Slug', { max: 80 }) : newSlug(row.name);
+    const id = ctx.unique(() => insert('sf_products', { ...row, slug, created_at: stamp() }), 'That web address is already used');
+    setCollections(id, body.collectionIds);
     return { id };
-  });
+  }));
+
+  route('POST', '/api/sf/admin/products/:id', 'admin', ({ body, params }) => ctx.tx(() => {
+    const old = ctx.must('sf_products', params[0], 'Product');
+    const row = productRow(body, old);
+    run(`UPDATE sf_products SET ${Object.keys(row).map((k) => `${k}=?`)} WHERE id=?`, ...Object.values(row), old.id);
+    setCollections(old.id, body.collectionIds);
+    return { id: old.id };
+  }));
 
   route('POST', '/api/sf/admin/products/:id/media', 'admin', ({ body, params }) => {
     const id = insert('sf_product_media', {
-      product_id: Number(params[0]),
+      product_id: ctx.must('sf_products', params[0], 'Product').id,
       kind: oneOf(body.kind ?? 'image', ['image', 'video'], 'Kind'),
       url: text(body.url, 'URL'),
       sort_order: scaled(body.sortOrder ?? 0, 1, 'Sort order'),
     });
     return { id };
+  });
+
+  // The first bytes decide what the file is, not the name or type it was sent with.
+  const photoType = (data) => {
+    if (data.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
+    if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+    throw bad('That file is not a JPG or PNG photo');
+  };
+  route('POST', '/api/sf/admin/products/:id/photos', 'admin', ({ body, params }) => ctx.tx(() => {
+    const product = ctx.must('sf_products', params[0], 'Product');
+    const type = photoType(body);
+    const { n, last } = one('SELECT COUNT(*) AS n, COALESCE(MAX(sort_order), -1) AS last FROM sf_product_media WHERE product_id=?', product.id);
+    if (n >= 10) throw bad('A piece can have up to 10 photos');
+    const url = `/api/sf/images/${insert('sf_images', { type, data: body })}`;
+    return { id: insert('sf_product_media', { product_id: product.id, kind: 'image', url, sort_order: last + 1 }), url };
+  }), readPhoto);
+
+  // Photos are kept in the order given; any left out are deleted.
+  route('POST', '/api/sf/admin/products/:id/photos/arrange', 'admin', ({ body, params }) => ctx.tx(() => {
+    const product = ctx.must('sf_products', params[0], 'Product');
+    if (!Array.isArray(body.ids)) throw bad('Send the photos to keep');
+    const keep = body.ids.map(Number);
+    for (const m of all('SELECT * FROM sf_product_media WHERE product_id=?', product.id)) {
+      if (keep.includes(m.id)) {
+        run('UPDATE sf_product_media SET sort_order=? WHERE id=?', keep.indexOf(m.id), m.id);
+      } else {
+        run('DELETE FROM sf_product_media WHERE id=?', m.id);
+        const image = /^\/api\/sf\/images\/(\d+)$/.exec(m.url)?.[1];
+        if (image) run('DELETE FROM sf_images WHERE id=?', Number(image));
+      }
+    }
+    return { ok: true };
+  }));
+
+  route('GET', '/api/sf/images/:id', 'public', ({ params, res }) => {
+    const image = one('SELECT * FROM sf_images WHERE id=?', Number(params[0]));
+    if (!image) throw new HttpError(404, 'Photo not found');
+    res.writeHead(200, { 'Content-Type': image.type, 'Cache-Control': 'public, max-age=31536000, immutable' });
+    res.end(image.data);
   });
 
   route('POST', '/api/sf/admin/products/:id/toggle', 'admin', ({ params }) => {
@@ -539,8 +683,39 @@ export default function storefront(db, ctx, route) {
     return `OSC-${String(last).padStart(4, '0')}`;
   }
 
-  route('GET', '/api/sf/schemes', 'public', ({ req }) => {
+  // Records a scheme payment once. The first one opens the scheme.
+  function schemePaid(payment, paymentId) {
+    return ctx.tx(() => {
+      const { changes } = run(
+        "UPDATE sf_scheme_payments SET razorpay_payment_id=? WHERE razorpay_order_id=? AND razorpay_payment_id=''",
+        paymentId, payment.razorpay_order_id,
+      );
+      if (!changes) return;
+      const schemeId = payment.scheme_id ?? insert('sf_online_schemes', {
+        number: sfNextSchemeNumber(), customer_id: payment.customer_id,
+        monthly: payment.monthly, months: payment.months, bonus: 0,
+        start_date: today(), status: 'active', created_at: stamp(),
+      });
+      run('UPDATE sf_scheme_payments SET scheme_id=? WHERE razorpay_order_id=?', schemeId, payment.razorpay_order_id);
+      insert('sf_scheme_installments', {
+        online_scheme_id: schemeId, amount: payment.monthly, razorpay_payment_id: paymentId, created_at: stamp(),
+      });
+    });
+  }
+  async function startSchemePayment(c, { schemeId = null, monthly, months }, description) {
+    const rzOrder = await payments.createOrder({ amount: monthly, receipt: `scheme-${schemeId ?? 'new'}-${Date.now()}` });
+    insert('sf_scheme_payments', {
+      razorpay_order_id: rzOrder.id, customer_id: c.id, scheme_id: schemeId, monthly, months, created_at: stamp(),
+    });
+    return { checkout: payments.checkoutOptions({ orderId: rzOrder.id, amount: monthly, shopName: shopName(), description, customer: c }) };
+  }
+
+  route('GET', '/api/sf/schemes', 'public', async ({ req }) => {
     const c = requireSfCustomer(req);
+    await settle(all(
+      `SELECT * FROM sf_scheme_payments WHERE customer_id=? AND razorpay_payment_id='' AND created_at > ?
+       ORDER BY created_at DESC LIMIT 10`, c.id, recent(),
+    ), (p) => p.monthly, schemePaid);
     const schemes = all('SELECT * FROM sf_online_schemes WHERE customer_id=? ORDER BY id DESC', c.id);
     return {
       schemes: schemes.map((s) => {
@@ -553,35 +728,31 @@ export default function storefront(db, ctx, route) {
     };
   });
 
-  route('POST', '/api/sf/schemes', 'public', async ({ body, req }) => {
+  route('POST', '/api/sf/schemes', 'public', ({ body, req }) => {
     const c = requireSfCustomer(req);
-    if (!c.phone) throw bad('A scheme needs a phone number on your account');
-    const monthly = positiveMoney(body.monthly, 'Monthly amount');
+    const monthly = scaled(body.monthly, 100, 'Monthly amount', { min: 50000 });
     const months = scaled(body.months, 1, 'Months', { min: 1, max: 11 });
-    const bonus = money(body.bonus ?? 0, 'Bonus', { max: monthly });
-    const rzOrder = await createOrder({ amount: monthly, receipt: `scheme-first` });
-    const id = insert('sf_online_schemes', {
-      number: sfNextSchemeNumber(), customer_id: c.id,
-      monthly, months, bonus, start_date: today(), status: 'active', created_at: stamp(),
-    });
-    return {
-      schemeId: id,
-      checkout: checkoutOptions({ razorpayOrderId: rzOrder.id, amount: monthly, customerName: c.name, customerPhone: c.phone }),
-    };
+    return startSchemePayment(c, { monthly, months }, 'Gold savings scheme, first month');
   });
 
-  route('POST', '/api/sf/schemes/:id/pay', 'public', async ({ body, params, req }) => {
+  route('POST', '/api/sf/schemes/:id/pay', 'public', ({ params, req }) => {
     const c = requireSfCustomer(req);
     const scheme = one('SELECT * FROM sf_online_schemes WHERE id=? AND customer_id=?', Number(params[0]), c.id);
     if (!scheme || scheme.status !== 'active') throw bad('Scheme not found or inactive');
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
-    if (!verifySignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
-      throw bad('Payment verification failed');
+    const { n } = one('SELECT COUNT(*) AS n FROM sf_scheme_installments WHERE online_scheme_id=?', scheme.id);
+    if (n >= scheme.months) throw conflict('Every month of this scheme is already paid');
+    return startSchemePayment(c, { schemeId: scheme.id, monthly: scheme.monthly, months: scheme.months },
+      `Scheme ${scheme.number}, month ${n + 1} of ${scheme.months}`);
+  });
+
+  route('POST', '/api/sf/schemes/confirm', 'public', async ({ body, req }) => {
+    const c = requireSfCustomer(req);
+    const payment = one('SELECT * FROM sf_scheme_payments WHERE razorpay_order_id=? AND customer_id=?',
+      String(body.razorpay_order_id ?? ''), c.id);
+    if (!payment) throw new HttpError(404, 'Payment not found');
+    if (!payment.razorpay_payment_id) {
+      schemePaid(payment, await payments.confirm(body, payment.razorpay_order_id, payment.monthly));
     }
-    insert('sf_scheme_installments', {
-      online_scheme_id: scheme.id, amount: scheme.monthly,
-      razorpay_payment_id, created_at: stamp(),
-    });
     return { ok: true };
   });
 
@@ -634,6 +805,7 @@ export default function storefront(db, ctx, route) {
 
   route('POST', '/api/sf/admin/pincodes', 'admin', ({ body }) => {
     const pincode = text(body.pincode, 'Pincode', { max: 6 });
+    if (!/^\d{6}$/.test(pincode)) throw bad(`${pincode} is not a 6-digit pincode`);
     run(
       `INSERT INTO sf_pincodes (pincode, serviceable, courier, cod_available)
        VALUES (?,?,?,?) ON CONFLICT(pincode) DO UPDATE SET

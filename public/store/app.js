@@ -1,24 +1,9 @@
-const app = document.getElementById('app');
+// Online store. Design rules live in .ux-profile.md.
 const $ = (id) => document.getElementById(id);
+const app = $('app');
+const state = { customer: null, cart: [], rates: [], shop: {} };
 
-// The header picks up its frosted background only once the page has scrolled.
-{
-  const header = document.getElementById('site-header');
-  window.addEventListener('scroll', () => header?.classList.toggle('scrolled', window.scrollY > 40), { passive: true });
-}
-
-// The collections menu slides in from the left at every screen size.
-function setMenu(open) {
-  document.body.classList.toggle('menu-open', open);
-  document.getElementById('menu-btn').setAttribute('aria-expanded', String(open));
-}
-document.getElementById('menu-btn').addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('#menu-btn') && (e.target.closest('#main-nav a') || !e.target.closest('#main-nav'))) setMenu(false);
-});
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
-
-const state = { customer: null, cart: [], rates: [] };
+// ---- Helpers ----
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -27,7 +12,7 @@ async function api(path, body) {
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Request failed');
+  if (!res.ok) throw new Error(data.error || 'That did not go through. Please try again.');
   return data;
 }
 
@@ -45,798 +30,802 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+const ICON = {
+  bag: '<path d="M5 8h14l1 12.5H4zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5"/>',
+  heart: '<path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1z"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  pause: '<path d="M9 6v12M15 6v12"/>',
+  play: '<path d="m9 6 9 6-9 6z"/>',
+};
+const icon = (name) => {
+  const box = document.createElement('template');
+  box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+  return box.content.firstChild;
+};
+
+const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const dateStr = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const sentence = (s) => { const t = String(s ?? '').replaceAll('_', ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
+const grams = (p) => `${Number(p.net_weight).toFixed(2)} g`;
+const purityLine = (p) => `${p.purity} ${p.metal && p.metal !== 'diamond' ? p.metal : 'gold'}, ${grams(p)}`;
+const status = (s) => el('span', { className: `status status-${s}` }, sentence(s));
+const link = (href, text) => el('a', { href, className: 'link' }, text);
+const button = (text, onclick, className = 'btn') => el('button', { type: 'button', className, onclick }, text);
+const pageHead = (title, intro) => el('header', { className: 'page-head' }, el('h1', {}, title), intro && el('p', {}, intro));
+const page = (...children) => app.replaceChildren(el('div', { className: 'page' }, ...children));
 
-function statusPill(s) {
-  return el('span', { className: `status-pill status-${s}` }, s.replace('_', ' '));
+// Runs a click's request once, and says so if it fails.
+async function run(btn, task) {
+  btn.disabled = true;
+  try { return await task(); } catch (e) { toast(e.message); } finally { btn.disabled = false; }
 }
 
-function schemaProduct(p) {
-  const s = document.createElement('script');
-  s.type = 'application/ld+json';
-  s.textContent = JSON.stringify({
-    '@context': 'https://schema.org', '@type': 'Product',
-    name: p.name, description: p.short_desc,
-    image: p.media?.[0]?.url,
-    offers: { '@type': 'Offer', priceCurrency: 'INR', price: ((p.pricing?.total_price ?? 0) / 100).toFixed(2), availability: 'https://schema.org/InStock' },
+function toast(message, action) {
+  document.querySelector('.toast')?.remove();
+  const node = el('div', { className: 'toast', role: 'status' }, el('span', {}, message),
+    action && button(action.label, () => { node.remove(); action.run(); }, 'link'));
+  document.body.append(node);
+  setTimeout(() => node.remove(), 7000);
+}
+
+// A labelled field. Checks on blur, and clears the message as soon as it is edited.
+let fieldId = 0;
+function field(label, props = {}, { hint, check } = {}) {
+  const id = `f${++fieldId}`;
+  const input = el('input', { id, type: 'text', ...props, 'aria-describedby': `${id}-e ${id}-h` });
+  const error = el('p', { className: 'error', id: `${id}-e` });
+  const help = el('small', { id: `${id}-h` }, hint);
+  const node = el('div', { className: 'field' }, el('label', { htmlFor: id }, label), input, help, error);
+  const setError = (message) => {
+    error.textContent = message || '';
+    if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+  };
+  const validate = () => { const m = check?.(input.value.trim()); setError(m); return !m; };
+  input.addEventListener('blur', () => { if (input.value.trim()) validate(); });
+  input.addEventListener('input', () => setError(''));
+  return { node, input, help, validate, get value() { return input.value.trim(); } };
+}
+// Every field is checked, then focus goes to the first that needs attention.
+function allValid(fields) {
+  const wrong = fields.filter((f) => !f.validate());
+  wrong[0]?.input.focus();
+  return !wrong.length;
+}
+const required = (message) => (v) => (v ? '' : message);
+const isPhone = (v) => (/^\+?\d{10,13}$/.test(v.replace(/\s/g, '')) ? '' : 'Enter a 10-digit mobile number');
+const isPincode = (v) => (/^\d{6}$/.test(v) ? '' : 'Enter a 6-digit pincode');
+
+// ---- Shell ----
+
+const header = $('site-header');
+const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 40);
+window.addEventListener('scroll', onScroll, { passive: true });
+
+for (const dialog of [$('menu'), $('search')]) {
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog || e.target.closest('[data-close], a')) dialog.close();
   });
-  return s;
 }
+$('menu-btn').addEventListener('click', () => $('menu').showModal());
+$('search-btn').addEventListener('click', () => { $('search').showModal(); $('search-input').focus(); });
+document.querySelector('.skip-link').addEventListener('click', (e) => { e.preventDefault(); app.focus(); });
+
+let searchRun = 0;
+$('search-input').addEventListener('input', async () => {
+  const q = $('search-input').value.trim().toLowerCase();
+  const turn = ++searchRun;
+  const results = $('search-results');
+  if (q.length < 2) { results.replaceChildren(); return; }
+  const { products } = await api('/api/sf/products').catch(() => ({ products: [] }));
+  if (turn !== searchRun) return;
+  // Each word typed must start a word in the piece, so "ring" does not bring up earrings.
+  const wanted = q.split(/\s+/);
+  const matches = products.filter((p) => {
+    const words = `${p.name} ${p.purity} ${p.metal} ${p.occasion}`.toLowerCase().split(/\s+/);
+    return wanted.every((w) => words.some((x) => x.startsWith(w)));
+  }).slice(0, 6);
+  results.replaceChildren(...(matches.length
+    ? matches.map((p) => el('a', { href: `#/product/${p.slug}`, className: 'search-result' },
+      el('img', { src: imageFor(p), alt: '' }),
+      el('span', {}, el('b', {}, p.name), el('span', { className: 'quiet' }, purityLine(p))),
+      el('span', { className: 'num' }, rupees(p.pricing.total_price))))
+    : [el('p', {}, `Nothing matches "${q}" yet. Try a type of piece, such as ring, or a purity, such as 22K.`)]));
+});
 
 async function boot() {
-  const shop = await api('/api/settings').catch(() => ({}));
-  if (shop.shop_name) {
-    document.title = `${shop.shop_name} — Online Store`;
-    $('brand-name').textContent = shop.shop_name;
-    const footerBrand = $('footer-brand');
-    if (footerBrand) footerBrand.textContent = shop.shop_name;
-    const footerAddress = $('footer-address');
-    if (footerAddress) footerAddress.textContent = [shop.shop_address, shop.shop_phone].filter(Boolean).join(' · ');
+  state.shop = await api('/api/sf/shop').catch(() => ({}));
+  if (state.shop.shop_name) {
+    $('brand-name').textContent = state.shop.shop_name;
+    $('footer-brand').textContent = state.shop.shop_name;
   }
-  const session = await api('/api/sf/me').catch(() => ({ customer: null }));
-  state.customer = session.customer;
-  await refreshRates();
-  await refreshCart();
+  $('footer-address').textContent = [state.shop.shop_address, state.shop.shop_phone].filter(Boolean).join('\n');
+  state.customer = (await api('/api/sf/me').catch(() => ({}))).customer ?? null;
+  await Promise.all([refreshRates(), refreshCart()]);
   route();
 }
 
 async function refreshRates() {
-  const { rates } = await api('/api/sf/rates').catch(() => ({ rates: [] }));
-  state.rates = rates;
-  const gold22 = rates.find((r) => r.purity === '22K');
-  const ticker = $('rate-ticker');
-  if (gold22 && ticker) {
-    ticker.textContent = `22K ${rupees(gold22.paise_per_gram)}/g`;
-    ticker.removeAttribute('hidden');
+  state.rates = (await api('/api/sf/rates').catch(() => ({ rates: [] }))).rates;
+  const gold22 = state.rates.find((r) => r.purity === '22K');
+  if (gold22) {
+    $('rate-ticker').textContent = `22K today ${rupees(gold22.paise_per_gram)}/g`;
+    $('rate-ticker').hidden = false;
   }
 }
 
 async function refreshCart() {
-  const { items } = await api('/api/sf/cart').catch(() => ({ items: [] }));
-  state.cart = items;
-  const count = items.reduce((s, i) => s + i.quantity, 0);
-  const badge = $('cart-count');
-  if (badge) {
-    badge.textContent = count;
-    badge.hidden = count === 0;
-  }
+  state.cart = (await api('/api/sf/cart').catch(() => ({ items: [] }))).items;
+  const count = state.cart.reduce((s, i) => s + i.quantity, 0);
+  $('cart-count').textContent = count;
+  $('cart-count').hidden = count === 0;
+  $('cart-link').setAttribute('aria-label', count ? `Cart, ${count} ${count === 1 ? 'piece' : 'pieces'}` : 'Cart');
 }
 
-function toast(message) {
-  document.querySelector('.toast')?.remove();
-  const node = el('div', { className: 'toast', role: 'status' }, el('span', {}, message),
-    el('a', { href: '#/cart', className: 'btn btn-gold btn-sm', onclick: () => node.remove() }, 'View cart'));
-  document.body.append(node);
-  setTimeout(() => node.remove(), 5000);
-}
-
-function setNavActive() {
-  const hash = window.location.hash;
-  document.querySelectorAll('#main-nav a').forEach((a) => {
-    if (hash.startsWith(a.getAttribute('href').replace('/store/', ''))) {
-      a.setAttribute('aria-current', 'page');
-    } else {
-      a.removeAttribute('aria-current');
-    }
-  });
-}
-
-function route() {
-  const hash = window.location.hash.slice(1) || '/';
-  const parts = hash.split('/').filter(Boolean);
-  const [section, sub] = parts;
-  setNavActive();
-  // Only the home page has a photograph for the header to sit on.
-  document.body.classList.toggle('home', !['collections', 'product', 'rates', 'cart', 'checkout', 'wishlist', 'account', 'schemes', 'appointment'].includes(section));
-  if (!section || section === '') return renderHome();
-  if (section === 'collections' && sub) return renderCollection(sub);
-  if (section === 'product' && sub) return renderProduct(sub);
-  if (section === 'rates') return renderRates();
-  if (section === 'cart') return renderCart();
-  if (section === 'checkout') return renderCheckout();
-  if (section === 'wishlist') return renderWishlist();
-  if (section === 'account') return renderAccount(sub);
-  if (section === 'schemes') return renderSchemes();
-  if (section === 'appointment') return renderAppointment();
-  renderHome();
-}
-
-function rateBoard() {
-  if (!state.rates.length) return null;
-  return el('aside', { className: 'rate-board' },
-    el('h2', {}, "Today's rates"),
-    el('dl', {}, ...state.rates.slice(0, 4).map((r) => el('div', {},
-      el('dt', {}, r.purity),
-      el('dd', {}, rupees(r.paise_per_gram), el('small', {}, ' / gram'))))),
-    el('p', {}, 'Making charges, stones and 3% GST are added per piece and shown before you pay.'));
-}
-
-const point = (title, detail) => el('li', {}, el('span', {}, el('b', {}, title), detail));
-const step = (title, detail) => el('li', {}, el('b', {}, title), el('span', {}, detail));
-
-// Line drawings for the collection row.
-const ICONS = {
-  gold: '<circle cx="24" cy="24" r="15"/><circle cx="24" cy="24" r="10.5"/>',
-  diamond: '<path d="M14 11h20l8 10-18 18L6 21zM6 21h36M19 11l-3 10 8 18 8-18-3-10"/>',
-  bridal: '<path d="M8 9c0 16 7 24 16 24s16-8 16-24M13 9c0 11 5 17 11 17s11-6 11-17"/><path d="m24 33 4 5-4 5-4-5z"/>',
-  temple: '<circle cx="24" cy="10" r="4"/><path d="M24 14v5M13 34c0-9 5-15 11-15s11 6 11 15zM11 34h26M16 39h0M24 40h0M32 39h0"/>',
-  'daily-wear': '<circle cx="24" cy="30" r="12"/><path d="m24 18-6-7 3-4h6l3 4z"/>',
-  men: '<rect x="7" y="18" width="20" height="12" rx="6"/><rect x="21" y="18" width="20" height="12" rx="6"/>',
-  kids: '<circle cx="24" cy="24" r="4"/><circle cx="24" cy="14" r="5"/><circle cx="33" cy="21" r="5"/><circle cx="30" cy="32" r="5"/><circle cx="18" cy="32" r="5"/><circle cx="15" cy="21" r="5"/>',
+const PAGES = {
+  collections: ['Collection', renderCollection], product: ['Jewellery', renderProduct], rates: ["Today's rates", renderRates],
+  cart: ['Your cart', renderCart], checkout: ['Checkout', renderCheckout], wishlist: ['Saved pieces', renderWishlist],
+  account: ['Your account', renderAccount], schemes: ['Gold savings scheme', renderSchemes], appointment: ['Book a visit', renderAppointment],
 };
-const icon = (slug) => el('span', { className: 'category-icon', innerHTML: `<svg viewBox="0 0 48 48" aria-hidden="true">${ICONS[slug] ?? ICONS.gold}</svg>` });
+const setTitle = (title) => { document.title = [title, state.shop.shop_name || 'Jewellery store'].filter(Boolean).join(' | '); };
 
-function hero() {
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  return el('section', { className: 'hero' },
-    el('video', {
-      className: 'hero-video', src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg',
-      muted: true, loop: true, playsInline: true, preload: 'auto', 'aria-hidden': 'true', autoplay: !reduce,
-    }),
-    el('div', { className: 'hero-inner' },
-      el('h1', {}, "Today's gold rate. The whole price, shown."),
-      el('p', { className: 'hero-lede' }, 'BIS hallmarked gold and diamond jewellery, with metal, making, stones and GST listed for every piece.'),
-      el('a', { href: '#/collections/gold', className: 'btn btn-accent btn-lg' }, 'Shop now')));
-}
-
-const tile = (slug, name, line) => el('a', { href: `#/collections/${slug}`, className: 'tile' },
-  el('img', { src: `/store/img/collections/${slug}.svg`, alt: '', loading: 'lazy' }),
-  el('span', { className: 'tile-text' }, el('b', {}, name), el('span', {}, line), el('u', {}, 'Shop now')));
-
-// Featured and newest pieces share one grid, switched by two tabs.
-function productTabs(featured, latest) {
-  const grid = el('div', { className: 'product-grid' });
-  const sets = [['New arrivals', latest], ['Featured', featured]].filter(([, list]) => list.length);
-  if (!sets.length) return null;
-  const tabs = sets.map(([label, list]) => el('button', { type: 'button', className: 'tab', onclick: (e) => show(e.currentTarget, list) }, label));
-  function show(tab, list) {
-    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
-    grid.replaceChildren(...list.slice(0, 8).map(productCard));
-  }
-  show(tabs[0], sets[0][1]);
-  return el('section', { className: 'page home-section' },
-    el('h2', { className: 'section-title' }, 'Our jewellery'),
-    el('div', { className: 'tabs' }, ...tabs),
-    grid);
-}
-
-async function renderHome() {
-  app.replaceChildren();
-  const [{ collections }, { products }] = await Promise.all([
-    api('/api/sf/collections'),
-    api('/api/sf/products').catch(() => ({ products: [] })),
-  ]);
-  const latest = [...products].sort((a, b) => b.id - a.id);
-
-  app.replaceChildren(...[
-    hero(),
-    el('div', { className: 'tiles' },
-      tile('bridal', 'Bridal', 'For the wedding day'),
-      tile('temple', 'Temple', 'Traditional designs'),
-      tile('daily-wear', 'Daily Wear', 'Light and everyday')),
-    el('section', { className: 'categories' },
-      el('h2', { className: 'section-title' }, 'Shop by collection'),
-      el('div', { className: 'category-row' },
-        ...collections.map((c) => el('a', { href: `#/collections/${c.slug}`, className: 'category' }, icon(c.slug), c.name)))),
-    productTabs(products.filter((p) => p.featured), latest),
-    el('section', { className: 'price-band' },
-      el('div', { className: 'price-band-inner' },
-        el('div', {},
-          el('p', { className: 'hero-kicker', lang: 'ml' }, 'ഇന്നത്തെ വില'),
-          el('h2', { className: 'section-title' }, 'How your price is built'),
-          el('ol', { className: 'price-steps' },
-            step('Metal', "Net weight at today's rate"),
-            step('Making', 'Listed for each piece'),
-            step('Stones', 'Only where the piece has them'),
-            step('GST', '3%, included in the price you see'))),
-        rateBoard())),
-    el('section', { className: 'page' },
-      el('div', { className: 'scheme-band' },
-        el('div', {},
-          el('h2', {}, 'Save for gold, month by month'),
-          el('p', {}, 'Choose a monthly amount from ₹500, for up to 11 months, and pay online.')),
-        el('a', { href: '#/schemes', className: 'btn btn-gold btn-lg' }, 'Start a savings scheme'))),
-    el('div', { className: 'trust-strip' },
-      el('ul', {},
-        point('Free delivery over ₹10,000', 'Before GST. Insured courier, or pick up'),
-        point('BIS hallmarked', 'Purity marked on the piece'),
-        point('See it first', 'Showroom visit or video call'))),
-  ].filter(Boolean));
-}
-
-async function renderCollection(collSlug) {
-  app.replaceChildren(el('div', { className: 'page' }, el('p', { className: 'muted' }, 'Loading…')));
-  const [{ products }, { collections }] = await Promise.all([
-    api(`/api/sf/products?collection=${collSlug}`),
-    api('/api/sf/collections'),
-  ]);
-  const col = collections.find((c) => c.slug === collSlug);
-  const purities = [...new Set(products.map((p) => p.purity))];
-
-  const filters = el('div', { className: 'filters' },
-    el('span', { className: 'filter-label' }, 'Purity'),
-    ...purities.map((p) => el('button', { className: 'filter-btn', onclick: () => renderFilteredCollection(collSlug, { purity: p }) }, p)),
-    el('span', { className: 'filter-label', style: { marginLeft: '8px' } }, 'Metal'),
-    ...['gold', 'silver', 'diamond'].map((m) => el('button', { className: 'filter-btn', onclick: () => renderFilteredCollection(collSlug, { metal: m }) }, m.charAt(0).toUpperCase() + m.slice(1))));
-
-  app.replaceChildren(el('div', { className: 'page' },
-    el('p', { className: 'section-label' }, 'Collections'),
-    el('h1', { className: 'section-title' }, col?.name ?? collSlug),
-    filters,
-    products.length
-      ? el('div', { className: 'product-grid' }, ...products.map(productCard))
-      : el('div', { className: 'empty-state' },
-        el('p', {}, 'Nothing from this collection is online yet. Ask to see it in the showroom or on a video call.'),
-        el('a', { href: '#/appointment', className: 'btn btn-primary' }, 'Book a visit or video call'),
-        el('a', { href: '#/collections/gold', className: 'btn btn-ghost' }, 'Shop gold jewellery'))));
-}
-
-async function renderFilteredCollection(collSlug, filters) {
-  const params = new URLSearchParams({ collection: collSlug, ...filters });
-  const { products } = await api(`/api/sf/products?${params}`);
-  const grid = document.querySelector('.product-grid');
-  if (grid) {
-    grid.replaceChildren(...products.map(productCard));
-    document.querySelectorAll('.filter-btn').forEach((b) => b.classList.remove('active'));
+async function route() {
+  const hash = window.location.hash;
+  const [section, sub] = hash.slice(1).split('?')[0].split('/').filter(Boolean);
+  const [title, render] = PAGES[section] ?? [null, renderHome];
+  setTitle(title);
+  document.body.classList.toggle('home-top', render === renderHome);
+  onScroll();
+  document.querySelectorAll('#main-nav a').forEach((a) => {
+    if (a.getAttribute('href') === hash) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  try {
+    await render(sub);
+  } catch {
+    document.body.classList.remove('home-top');
+    page(empty('This page did not load', 'Check your connection, then try again.', button('Try again', route)));
   }
 }
+window.addEventListener('hashchange', () => { document.querySelector('.toast')?.remove(); window.scrollTo({ top: 0, behavior: 'instant' }); route(); });
 
-async function renderProduct(productSlug) {
-  app.replaceChildren(el('div', { className: 'page' }, el('p', { className: 'muted' }, 'Loading…')));
-  const { products } = await api('/api/sf/products');
-  const p = products.find((x) => x.slug === productSlug);
-  if (!p) { app.replaceChildren(el('div', { className: 'page' }, el('p', {}, 'Product not found.'))); return; }
-  const full = await api(`/api/sf/products/${p.id}`);
-  const pr = full.pricing;
+const empty = (title, text, ...actions) => el('div', { className: 'empty' }, el('h2', {}, title), text && el('p', {}, text), ...actions);
+const skeletons = () => el('div', { className: 'product-grid', 'aria-hidden': 'true' }, ...Array.from({ length: 4 }, () => el('div', { className: 'skeleton' })));
 
-  const images = full.media.filter((m) => m.kind === 'image');
-  const video = full.media.find((m) => m.kind === 'video');
-  const mainImg = el('img', { src: images[0]?.url ?? artFor(full), alt: full.name, loading: 'eager' });
-  const mainWrap = el('div', { className: 'gallery-main' }, mainImg);
+// ---- Pieces ----
 
-  const thumbs = el('div', { className: 'gallery-thumbs' },
-    ...images.map((m, i) => {
-      const btn = el('button', { className: i === 0 ? 'active' : '' },
-        el('img', { src: m.url, alt: '', loading: 'lazy' }));
-      btn.addEventListener('click', () => {
-        mainImg.src = m.url;
-        thumbs.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-      });
-      return btn;
-    }),
-    video && el('button', { onclick: () => {
-      mainWrap.replaceChildren(el('video', { src: video.url, controls: true, style: { width: '100%', height: '100%', objectFit: 'cover' } }));
-    } }, '▶ Video'));
-
-  const breakdownRows = [
-    pr.breakdown.metal && [pr.breakdown.metal, pr.metal],
-    pr.breakdown.making && [pr.breakdown.making, pr.making],
-    pr.stone && [pr.breakdown.stone, pr.stone],
-    [pr.breakdown.gst, pr.gst],
-  ].filter(Boolean);
-
-  const priceBreakdown = el('details', { className: 'price-breakdown', open: true },
-    el('summary', {}, `Price breakdown · ${rupees(pr.total_price)} total`),
-    el('div', { className: 'breakdown-table' },
-      ...breakdownRows.flatMap(([label, amount]) => [
-        el('span', { className: 'label' }, label),
-        el('span', { className: 'amount' }, rupees(amount)),
-      ]),
-      el('span', { className: 'total-label' }, 'Total (incl. GST)'),
-      el('span', { className: 'total-amount' }, rupees(pr.total_price))));
-
-  const badges = [
-    full.purity && el('span', { className: 'badge' }, full.purity),
-    full.bis_hallmark && el('span', { className: 'badge hallmark' }, 'BIS Hallmark'),
-    full.huid && el('span', { className: 'badge' }, `HUID ${full.huid}`),
-    full.diamond_cert && el('span', { className: 'badge cert' }, full.diamond_cert),
-  ].filter(Boolean);
-
-  const diamondBlock = full.diamond_carat > 0 && el('div', { className: 'diamond-block' },
-    el('h3', {}, 'Diamond Details'),
-    el('div', { className: 'diamond-specs' },
-      el('div', { className: 'diamond-spec' }, el('span', {}, 'Carat'), el('b', {}, `${full.diamond_carat} ct`)),
-      full.diamond_colour && el('div', { className: 'diamond-spec' }, el('span', {}, 'Colour'), el('b', {}, full.diamond_colour)),
-      full.diamond_clarity && el('div', { className: 'diamond-spec' }, el('span', {}, 'Clarity'), el('b', {}, full.diamond_clarity)),
-      full.diamond_cert && el('div', { className: 'diamond-spec' }, el('span', {}, 'Certificate'), el('b', {}, full.diamond_cert))),
-    full.diamond_cert_url && el('a', { href: full.diamond_cert_url, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-ghost btn-sm', style: { display: 'inline-flex', marginTop: '10px' } }, `View ${full.diamond_cert} certificate ↗`));
-
-  const addCartBtn = el('button', { className: 'btn btn-primary btn-lg', onclick: async () => {
-    addCartBtn.disabled = true;
-    await api('/api/sf/cart', { productId: full.id });
-    await refreshCart();
-    addCartBtn.textContent = '✓ Added to cart';
-    toast(`${full.name} is in your cart`);
-    setTimeout(() => { addCartBtn.textContent = 'Add to cart'; addCartBtn.disabled = false; }, 2000);
-  } }, 'Add to cart');
-
-  const wishBtn = el('button', { className: 'btn btn-ghost', onclick: async () => {
-    if (!state.customer) { window.location.hash = '#/account'; return; }
-    await api(`/api/sf/wishlist/${full.id}`, {});
-    wishBtn.textContent = '♥ Saved';
-  } }, '♡ Save');
-
-  app.replaceChildren(
-    el('div', { className: 'page' },
-      el('a', { href: '#/', className: 'back-link' }, '← All jewellery'),
-      el('div', { className: 'product-detail' },
-        el('div', { className: 'product-gallery' }, mainWrap, thumbs),
-        el('div', { className: 'product-info' },
-          badges.length && el('div', { className: 'product-badges' }, ...badges),
-          el('h1', {}, full.name),
-          el('p', { className: 'product-short-desc' }, full.short_desc),
-          el('div', { className: 'product-price' }, rupees(pr.total_price)),
-          el('p', { className: 'product-price-gst' }, 'Includes 3% GST · Price updates with live gold rates'),
-          priceBreakdown,
-          diamondBlock,
-          el('div', { className: 'detail-actions' }, addCartBtn, wishBtn,
-            el('a', { href: '#/appointment', className: 'btn btn-ghost' }, 'Try in-store')),
-          full.full_desc && el('div', { className: 'product-desc-section' },
-            el('h3', {}, 'About this piece'),
-            el('p', {}, full.full_desc))))),
-    schemaProduct(full));
-}
-
-// Illustrations stand in until a photograph is added.
+// Drawings stand in until a photograph is added.
 function artFor(p) {
   const n = (p.name || '').toLowerCase();
-  const kind = /ring/.test(n) ? 'ring'
+  const kind = /earring|stud|jhumka|jhumki/.test(n) ? 'earring'
     : /necklace|haram|mala|choker/.test(n) ? 'necklace'
     : /bangle|kada|bracelet/.test(n) ? 'bangle'
-    : /earring|stud|jhumka|jhumki/.test(n) ? 'earring'
+    : /ring|band|solitaire/.test(n) ? 'ring'
     : /chain/.test(n) ? 'chain' : 'pendant';
   return `/store/img/products/${kind}.svg`;
 }
+const imageFor = (p) => p.media?.find((m) => m.kind === 'image')?.url || artFor(p);
 
-function productCard(p) {
-  const img = p.media?.[0]?.url || artFor(p);
-  const addBtn = el('button', { className: 'btn btn-primary btn-sm', onclick: async (e) => {
-    e.preventDefault();
-    addBtn.disabled = true;
-    await api('/api/sf/cart', { productId: p.id });
-    await refreshCart();
-    addBtn.textContent = '✓ Added';
-    toast(`${p.name} is in your cart`);
-    setTimeout(() => { addBtn.textContent = 'Add to cart'; addBtn.disabled = false; }, 1500);
-  } }, 'Add to cart');
-
-  const second = p.media?.[1]?.url;
-  return el('div', { className: 'product-card' },
-    el('a', { href: `#/product/${p.slug}`, className: 'product-card-img' },
-      el('img', { src: img, alt: p.name, loading: 'lazy' }),
-      second ? el('img', { src: second, alt: '', className: 'img-alt', loading: 'lazy' }) : null),
-    el('div', { className: 'product-card-body' },
-      el('a', { href: `#/product/${p.slug}`, className: 'product-card-name' }, p.name),
-      el('p', { className: 'product-card-meta' }, `${p.purity} · ${Number(p.net_weight).toFixed(2)} g`),
-      el('div', { className: 'product-card-price' },
-        p.pricing ? rupees(p.pricing.total_price) : '—',
-        el('small', {}, 'incl. GST')),
-      el('div', { className: 'product-card-actions' }, addBtn)));
+async function addToCart(p) {
+  await api('/api/sf/cart', { productId: p.id });
+  await refreshCart();
+  toast(`${p.name} is in your cart`, { label: 'View cart', run: () => { window.location.hash = '#/cart'; } });
 }
 
+function productCard(p, action) {
+  const second = p.media?.[1]?.url;
+  const { label, name, run: act } = action ?? { label: `Add ${p.name} to cart`, name: 'bag', run: () => addToCart(p) };
+  const btn = el('button', { type: 'button', className: 'card-action', 'aria-label': label, title: label, onclick: () => run(btn, act) }, icon(name));
+  return el('article', { className: 'product-card' },
+    el('div', { className: 'product-card-img' },
+      el('img', { src: imageFor(p), alt: '', loading: 'lazy' }),
+      second && el('img', { src: second, alt: '', className: 'img-alt', loading: 'lazy' })),
+    el('div', { className: 'product-card-body' },
+      el('h3', {}, el('a', { href: `#/product/${p.slug}` }, p.name)),
+      el('p', { className: 'quiet' }, purityLine(p)),
+      el('p', { className: 'product-card-price' }, rupees(p.pricing.total_price))),
+    btn);
+}
+
+// Every rupee of one piece: a bar in proportion, then the working for each part.
+function ledger(p) {
+  const pr = p.pricing;
+  const making = p.making_type === 'per_gram' ? `${rupees(p.making_value * 100)} a gram`
+    : p.making_type === 'percent' ? `${p.making_value}% of the metal value` : 'Fixed for this piece';
+  const parts = [
+    ['Metal', `${grams(p)} at ${rupees(pr.rate_per_gram)} a gram`, pr.metal],
+    ['Making', making, pr.making],
+    pr.stone && ['Stones', 'Set in this piece', pr.stone],
+    ['GST', '3% on everything above', pr.gst],
+  ].filter(Boolean);
+  return [
+    el('div', { className: 'ledger-bar', 'aria-hidden': 'true' }, ...parts.map(([, , amount]) => el('i', { style: { flexGrow: String(amount), flexBasis: '0' } }))),
+    el('dl', { className: 'ledger-rows' },
+      ...parts.map(([name, how, amount]) => el('div', {}, el('dt', {}, name, el('small', {}, how)), el('dd', {}, rupees(amount)))),
+      el('div', { className: 'total' }, el('dt', {}, 'You pay'), el('dd', {}, rupees(pr.total_price)))),
+  ];
+}
+
+// ---- Home ----
+
+function hero() {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const film = el('video', {
+    src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg', muted: true, loop: true, playsInline: true, autoplay: !still, 'aria-hidden': 'true',
+  });
+  const toggle = el('button', { type: 'button', className: 'film-toggle on-film', onclick: () => { if (film.paused) film.play(); else film.pause(); } });
+  const sync = () => { toggle.replaceChildren(icon(film.paused ? 'play' : 'pause')); toggle.setAttribute('aria-label', film.paused ? 'Play film' : 'Pause film'); };
+  film.addEventListener('play', sync);
+  film.addEventListener('pause', sync);
+  sync();
+  return el('section', { className: 'hero' }, film,
+    el('div', { className: 'hero-copy' },
+      el('h1', {}, "Gold at today's rate"),
+      el('div', { className: 'hero-row' },
+        el('p', {}, 'Hallmarked gold and diamond jewellery, with the metal, making, stones and GST shown for every piece.'),
+        el('div', { className: 'hero-actions' },
+          el('a', { href: '#/collections/gold', className: 'btn light on-film' }, 'Shop gold'),
+          el('a', { href: '#/appointment', className: 'link on-film' }, 'Book a visit or video call'),
+          toggle))));
+}
+
+const plate = (slug, photo, alt, name, line) => el('a', { href: `#/collections/${slug}`, className: 'plate' },
+  el('div', { className: 'plate-img' }, el('img', { src: `/store/media/${photo}.jpg`, alt, loading: 'lazy' })),
+  el('b', {}, name), el('span', {}, line));
+
+function shelf(products) {
+  const grid = el('div', { className: 'product-grid' });
+  const sets = [['New arrivals', [...products].sort((a, b) => b.id - a.id)], ['Featured', products.filter((p) => p.featured)]].filter(([, list]) => list.length);
+  const tabs = sets.map(([label, list]) => button(label, (e) => show(e.currentTarget, list), 'tab'));
+  function show(tab, list) {
+    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
+    grid.replaceChildren(...list.slice(0, 8).map((p) => productCard(p)));
+  }
+  show(tabs[0], sets[0][1]);
+  return el('section', { className: 'section', style: { paddingTop: '0' } },
+    el('div', { className: 'shelf-head' }, el('h2', {}, 'From the showcase'), el('div', { className: 'tabs' }, ...tabs)), grid);
+}
+
+function ledgerBand(products) {
+  // The clearest example has stones as well as metal and making.
+  const p = products.find((x) => x.featured && x.pricing.stone && x.pricing.metal) ?? products.find((x) => x.pricing.metal);
+  if (!p) return null;
+  return el('section', { className: 'ledger-band' }, el('div', { className: 'section ledger-layout' },
+    el('div', { className: 'ledger-piece' },
+      el('h2', {}, 'See where every rupee goes'),
+      el('p', {}, "Gold moves daily, so our prices do too. Each piece is worked out from today's rate, and you see the working before you buy."),
+      el('figure', {}, el('img', { src: imageFor(p), alt: '', loading: 'lazy' })),
+      link(`#/product/${p.slug}`, `View the ${p.name}`)),
+    el('div', {}, el('p', { className: 'ledger-total' }, rupees(p.pricing.total_price)), ...ledger(p))));
+}
+
+async function renderHome() {
+  if (!app.querySelector('.hero')) app.replaceChildren(hero());
+  const [{ collections }, { products }] = await Promise.all([api('/api/sf/collections'), api('/api/sf/products')]);
+  const shown = ['diamond', 'gold', 'daily-wear'];
+  app.replaceChildren(...[
+    app.querySelector('.hero') ?? hero(),
+    el('section', { className: 'section' },
+      el('div', { className: 'spread' },
+        el('h2', {}, 'Made to be worn, not kept in a locker'),
+        plate('diamond', 'pendant', 'Pear-cut diamond pendant on a fine gold chain', 'Diamond', 'Certified stones, set in gold'),
+        plate('daily-wear', 'rings', 'Slim gold rings and a bracelet on a hand in water', 'Daily wear', 'Light pieces for every day'),
+        plate('gold', 'bangles', 'Stack of plain, twisted and patterned gold bangles on silk', 'Gold', '22K and 18K, hallmarked')),
+      el('nav', { className: 'more-collections', 'aria-label': 'More collections' },
+        ...collections.filter((c) => !shown.includes(c.slug)).map((c) => el('a', { href: `#/collections/${c.slug}` }, c.name)))),
+    products.length ? shelf(products) : null,
+    ledgerBand(products),
+    el('section', { className: 'section' }, el('div', { className: 'service' },
+      el('img', { src: '/store/media/dusk.jpg', alt: 'Woman wearing a gold ring, bracelet and pendant at dusk', loading: 'lazy' }),
+      el('div', { className: 'service-list' },
+        el('div', {}, el('h2', {}, 'Try it on first'),
+          el('p', {}, 'Come to the showroom, or let us show you pieces on a video call. Pick a time that suits you.'),
+          link('#/appointment', 'Book a visit or video call')),
+        el('div', {}, el('h2', {}, 'Save a little each month'),
+          el('p', {}, 'Put aside from ₹500 a month for up to 11 months towards your next piece.'),
+          link('#/schemes', 'Start a savings scheme'))))),
+  ].filter(Boolean));
+}
+
+// ---- Collection ----
+
+async function renderCollection(slug = 'gold') {
+  page(el('div', { className: 'page-head' }, el('h1', {}, sentence(slug.replaceAll('-', ' ')))), skeletons());
+  const [{ products }, { collections }] = await Promise.all([api(`/api/sf/products?collection=${encodeURIComponent(slug)}`), api('/api/sf/collections')]);
+  const name = collections.find((c) => c.slug === slug)?.name ?? 'Collection';
+  setTitle(name);
+  if (!products.length) {
+    page(pageHead(name), empty('These pieces are in the showroom', 'Nothing from this collection is online yet. We can show you what we have in person or on a video call.',
+      el('a', { href: '#/appointment', className: 'btn' }, 'Book a visit or video call'), link('#/collections/gold', 'Shop gold')));
+    return;
+  }
+
+  const active = { purity: null, metal: null };
+  let order = 'featured';
+  const grid = el('div', { className: 'product-grid' });
+  const count = el('span', { className: 'quiet', role: 'status' });
+  // Only offer choices that would change what is on the page.
+  const chips = ['metal', 'purity'].flatMap((key) => {
+    const values = [...new Set(products.map((p) => p[key]))];
+    return values.length < 2 ? [] : values.map((v) => {
+      const chip = button(sentence(v), () => { active[key] = active[key] === v ? null : v; draw(); }, 'chip');
+      return { key, v, chip };
+    });
+  });
+  function draw() {
+    chips.forEach(({ key, v, chip }) => chip.setAttribute('aria-pressed', String(active[key] === v)));
+    const list = products.filter((p) => Object.entries(active).every(([k, v]) => !v || p[k] === v));
+    if (order !== 'featured') list.sort((a, b) => (a.pricing.total_price - b.pricing.total_price) * (order === 'low' ? 1 : -1));
+    count.textContent = `${list.length} ${list.length === 1 ? 'piece' : 'pieces'}`;
+    grid.replaceChildren(...(list.length ? list.map((p) => productCard(p)) : [el('p', { className: 'quiet' }, 'No piece matches both choices. Turn one off to see more.')]));
+  }
+  draw();
+  page(pageHead(name),
+    el('div', { className: 'toolbar' },
+      el('div', { className: 'filter-set', role: 'group', 'aria-label': 'Filter' }, ...chips.map((c) => c.chip), count),
+      el('label', { className: 'sort' }, 'Sort by', el('select', { onchange: (e) => { order = e.target.value; draw(); } },
+        el('option', { value: 'featured' }, 'Featured'), el('option', { value: 'low' }, 'Price, low to high'), el('option', { value: 'high' }, 'Price, high to low')))),
+    grid);
+}
+
+// ---- Product ----
+
+function schemaProduct(p) {
+  return el('script', { type: 'application/ld+json', textContent: JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: p.short_desc, image: p.media?.[0]?.url,
+    offers: { '@type': 'Offer', priceCurrency: 'INR', price: (p.pricing.total_price / 100).toFixed(2), availability: 'https://schema.org/InStock' },
+  }) });
+}
+
+const disclosure = (title, open, ...body) => el('details', { className: 'disclosure', open }, el('summary', {}, title, icon('plus')), el('div', {}, ...body));
+
+async function renderProduct(slug) {
+  page(el('div', { className: 'product-detail' }, el('div', { className: 'skeleton' })));
+  const { products } = await api('/api/sf/products');
+  const found = products.find((x) => x.slug === slug);
+  if (!found) {
+    page(empty('We could not find that piece', 'It may have been sold or taken off the site.', el('a', { href: '#/collections/gold', className: 'btn' }, 'Shop gold')));
+    return;
+  }
+  const [p, saved] = await Promise.all([
+    api(`/api/sf/products/${found.id}`),
+    state.customer ? api('/api/sf/wishlist').then((r) => r.wishlist.some((w) => w.id === found.id)).catch(() => false) : false,
+  ]);
+  setTitle(p.name);
+
+  const images = p.media.filter((m) => m.kind === 'image');
+  const film = p.media.find((m) => m.kind === 'video');
+  const main = el('div', { className: 'gallery-main' }, el('img', { src: imageFor(p), alt: p.name }));
+  const views = [
+    ...images.map((m, i) => ({ thumb: el('img', { src: m.url, alt: '' }), label: `Photo ${i + 1}`, view: () => el('img', { src: m.url, alt: p.name }) })),
+    ...(film ? [{ thumb: 'Film', label: 'Film', view: () => el('video', { src: film.url, controls: true, playsInline: true }) }] : []),
+  ];
+  const thumbs = views.map(({ thumb, label, view }, i) => el('button', {
+    type: 'button', 'aria-label': label, 'aria-pressed': String(i === 0),
+    onclick: (e) => { main.replaceChildren(view()); thumbs.forEach((t) => t.setAttribute('aria-pressed', String(t === e.currentTarget))); },
+  }, thumb));
+
+  const add = button('Add to cart', () => run(add, () => addToCart(p)));
+  let isSaved = saved;
+  const save = el('button', { type: 'button', className: 'btn outline save-btn', onclick: () => {
+    if (!state.customer) { toast('Sign in to save pieces', { label: 'Sign in', run: () => { window.location.hash = '#/account'; } }); return; }
+    run(save, async () => { await api(`/api/sf/wishlist/${p.id}${isSaved ? '/remove' : ''}`, {}); isSaved = !isSaved; drawSave(); });
+  } });
+  const drawSave = () => { save.replaceChildren(icon('heart'), isSaved ? 'Saved' : 'Save'); save.setAttribute('aria-pressed', String(isSaved)); };
+  drawSave();
+
+  const specs = [
+    ['Purity', p.purity], ['Net weight', grams(p)], p.gross_weight > 0 && ['Gross weight', `${Number(p.gross_weight).toFixed(2)} g`],
+    p.bis_hallmark && ['Hallmark', 'BIS hallmarked'], p.huid && ['HUID', p.huid],
+    p.diamond_carat > 0 && ['Diamond weight', `${p.diamond_carat} ct`], p.diamond_colour && ['Diamond colour', p.diamond_colour],
+    p.diamond_clarity && ['Diamond clarity', p.diamond_clarity], p.diamond_cert && ['Certificate', p.diamond_cert],
+  ].filter(Boolean);
+
+  page(el('div', { className: 'product-detail' },
+    el('div', {}, main,
+      thumbs.length > 1 && el('div', { className: 'gallery-thumbs' }, ...thumbs),
+      !images.length && el('p', { className: 'art-note' }, 'Drawing for reference. Ask us for photos, or see the piece on a video call.')),
+    el('div', { className: 'product-info' },
+      el('h1', {}, p.name),
+      el('p', { className: 'quiet' }, p.short_desc || purityLine(p)),
+      el('p', { className: 'product-price' }, rupees(p.pricing.total_price)),
+      el('p', { className: 'quiet' }, "Includes GST, at today's rate"),
+      el('div', { className: 'detail-actions' }, add, save),
+      link('#/appointment', 'See it in person or on a video call'),
+      disclosure('How this price is worked out', true, ...ledger(p)),
+      disclosure('Details', false, el('dl', { className: 'specs' }, ...specs.map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', {}, v)))),
+        p.diamond_cert_url && el('a', { href: p.diamond_cert_url, target: '_blank', rel: 'noopener noreferrer', className: 'link' }, 'Open the diamond certificate')),
+      p.full_desc && disclosure('About this piece', false, el('p', { className: 'quiet' }, p.full_desc)))),
+  schemaProduct(p));
+}
+
+// ---- Rates ----
+
 async function renderRates() {
-  const { rates } = await api('/api/sf/rates');
-  app.replaceChildren(el('div', { className: 'page' },
-    el('p', { className: 'section-label' }, 'Metal rates'),
-    el('h1', { className: 'section-title' }, "Today's Rates"),
-    el('div', { className: 'rate-grid' },
-      ...rates.map((r) => el('div', { className: 'rate-card' },
-        el('p', { className: 'rate-purity' }, r.purity),
-        el('p', { className: 'rate-price' }, rupees(r.paise_per_gram)),
-        el('p', { className: 'rate-unit' }, 'per gram')))),
-    el('p', { className: 'muted', style: { fontSize: '13px', marginTop: '16px' } }, 'Rates shown before making charges. Final price includes making, stone, and 3% GST — shown on each product page.')));
+  await refreshRates();
+  page(pageHead("Today's rates", 'The rate for the metal alone. Making, stones and 3% GST are added for each piece and shown on its page.'),
+    state.rates.length
+      ? el('dl', { className: 'rates-table' }, ...state.rates.map((r) => el('div', {},
+        el('dt', {}, r.purity, el('small', {}, /^S/.test(r.purity) ? 'Silver' : 'Gold')),
+        el('dd', {}, rupees(r.paise_per_gram), el('small', {}, ' a gram')))))
+      : empty("Today's rates are not set yet", 'Please check back shortly, or call the showroom.'));
+}
+
+// ---- Cart and checkout ----
+
+// Mirrors the server: delivery is free once the pre-GST value passes ₹10,000.
+function totals(fulfillment) {
+  const sum = (key) => state.cart.reduce((s, i) => s + (i.pricing?.[key] ?? 0) * i.quantity, 0);
+  const delivery = fulfillment === 'pickup' || sum('base_price') > 1000000 ? 0 : 15000;
+  return { base: sum('base_price'), gst: sum('gst'), delivery, total: sum('total_price') + delivery };
+}
+
+function summary(rows, fulfillment, ...footer) {
+  const t = totals(fulfillment);
+  const row = (k, v, className) => el('div', { className }, el('dt', {}, k), el('dd', {}, v));
+  return el('aside', { className: 'summary' }, el('h2', {}, 'Order summary'),
+    el('dl', {}, ...rows.map(([k, v]) => row(k, v)), row('GST at 3%', rupees(t.gst)), fulfillment === 'pickup' ? row('Pick up', 'Free') : row('Insured delivery', t.delivery ? rupees(t.delivery) : 'Free'), row('Total', rupees(t.total), 'total')),
+    ...footer);
+}
+
+async function removeFromCart(item) {
+  await api(`/api/sf/cart/${item.id}/remove`, {});
+  await renderCart();
+  toast(`${item.name} removed`, { label: 'Undo', run: async () => {
+    for (let n = 0; n < item.quantity; n++) await api('/api/sf/cart', { productId: item.product_id });
+    if (window.location.hash === '#/cart') await renderCart(); else await refreshCart();
+  } });
 }
 
 async function renderCart() {
-  await refreshCart();
-  app.replaceChildren();
+  const [, { products }] = await Promise.all([refreshCart(), api('/api/sf/products')]);
   if (!state.cart.length) {
-    app.append(el('div', { className: 'page' },
-      el('h1', { className: 'section-title' }, 'Your Cart'),
-      el('div', { className: 'empty-state' },
-        el('p', {}, 'Your cart is empty.'),
-        el('a', { href: '#/', className: 'btn btn-primary', style: { marginTop: '12px' } }, 'Start shopping'))));
+    page(pageHead('Your cart'), empty('Nothing here yet', 'Pieces you add will wait here while you look around.', el('a', { href: '#/collections/gold', className: 'btn' }, 'Shop gold')));
     return;
   }
-  const subtotal = state.cart.reduce((s, i) => s + (i.pricing?.total_price ?? 0) * i.quantity, 0);
-  const shipping = subtotal >= 1000000 ? 0 : 15000;
-
-  const items = el('div', { className: 'cart-items' },
-    ...state.cart.map((i) => el('div', { className: 'cart-item' },
-      el('div', { className: 'cart-item-img' },
-        i.media?.[0]?.url ? el('img', { src: i.media[0].url, alt: i.name, loading: 'lazy' }) : null),
-      el('div', { className: 'cart-item-body' },
-        el('p', { className: 'cart-item-name' }, i.name),
-        el('p', { className: 'cart-item-meta' }, `${i.purity} · ${Number(i.net_weight).toFixed(2)} g`),
-        el('p', { className: 'cart-item-price' }, rupees((i.pricing?.total_price ?? 0) * i.quantity))),
-      el('button', { className: 'cart-remove', title: 'Remove', onclick: async () => {
-        await api(`/api/sf/cart/${i.id}/remove`, {});
-        await renderCart();
-      } }, '×'))));
-
-  const summary = el('div', { className: 'order-summary' },
-    el('h2', {}, 'Order summary'),
-    el('div', { className: 'summary-rows' },
-      el('div', { className: 'summary-row' }, el('span', { className: 'label' }, 'Subtotal'), el('span', { className: 'value' }, rupees(subtotal))),
-      el('div', { className: 'summary-row' }, el('span', { className: 'label' }, 'Shipping'), el('span', { className: 'value' }, shipping === 0 ? 'Free' : rupees(shipping)))),
-    el('div', { className: 'summary-divider' }),
-    el('div', { className: 'summary-total' }, el('span', {}, 'Total'), el('span', { className: 'value' }, rupees(subtotal + shipping))),
-    el('a', { href: '#/checkout', className: 'btn btn-primary btn-wide', style: { marginTop: '16px', textAlign: 'center' } }, 'Proceed to checkout'));
-
-  app.append(el('div', { className: 'page' },
-    el('h1', { className: 'section-title' }, 'Your Cart'),
-    el('div', { className: 'cart-layout' }, items, summary)));
+  page(pageHead('Your cart'), el('div', { className: 'split' },
+    el('div', { className: 'cart-items' }, ...state.cart.map((i) => {
+      const p = products.find((x) => x.id === i.product_id);
+      const remove = button('Remove', () => run(remove, () => removeFromCart(i)), 'link');
+      remove.setAttribute('aria-label', `Remove ${i.name}`);
+      return el('article', { className: 'cart-item' },
+        el('img', { src: imageFor(p ?? i), alt: '' }),
+        el('div', {},
+          el('h2', {}, p ? el('a', { href: `#/product/${p.slug}` }, i.name) : i.name),
+          el('p', { className: 'quiet' }, `${i.purity}, ${grams(i)}${i.quantity > 1 ? `, quantity ${i.quantity}` : ''}`),
+          remove),
+        el('p', { className: 'cart-item-price' }, rupees(i.pricing.total_price * i.quantity)));
+    })),
+    summary([['Pieces before GST', rupees(totals().base)]], 'ship',
+      el('a', { href: '#/checkout', className: 'btn wide' }, 'Go to checkout'),
+      el('p', {}, "Prices follow today's gold rate until you pay."))));
 }
 
+const choice = (name, value, title, detail, checked, onchange) => el('label', { className: 'choice' },
+  el('input', { type: 'radio', name, value, checked, onchange }), el('span', {}, el('b', {}, title), detail));
+
 async function renderCheckout() {
-  if (!state.customer) { window.location.hash = '#/account?next=checkout'; return; }
+  if (!state.customer) { renderLogin('Sign in to check out'); return; }
   await refreshCart();
   if (!state.cart.length) { window.location.hash = '#/cart'; return; }
   const c = state.customer;
-
-  const pincodeInput = el('input', { className: 'form-input', placeholder: '6-digit pincode', maxLength: '6', inputmode: 'numeric', value: c.pincode ?? '' });
-  const pincodeStatus = el('p', { className: 'pincode-status' });
-  pincodeInput.addEventListener('blur', async () => {
-    if (pincodeInput.value.length === 6) {
-      const { serviceable, courier } = await api(`/api/sf/pincode?pincode=${pincodeInput.value}`).catch(() => ({}));
-      pincodeStatus.className = `pincode-status ${serviceable ? 'pincode-ok' : 'pincode-fail'}`;
-      pincodeStatus.textContent = serviceable ? `✓ Delivery via ${courier}` : '✗ Not serviceable in this area';
-    }
+  let fulfillment = 'ship';
+  // The law asks for a PAN from ₹2,00,000. A saved one is never shown again, only noted.
+  const pan = field('PAN', { maxLength: 10, autocomplete: 'off' }, {
+    hint: 'Needed by law for orders of ₹2,00,000 or more.', check: (v) => (/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(v) ? '' : 'Enter your PAN, such as ABCDE1234F'),
+  });
+  const needsPan = () => totals(fulfillment).total >= 20000000 && !c.has_pan;
+  const f = {
+    ship_name: field('Full name', { value: c.name ?? '', autocomplete: 'name' }, { check: required('Enter the name for this order') }),
+    ship_phone: field('Mobile number', { value: c.phone ?? '', type: 'tel', autocomplete: 'tel' }, { check: isPhone }),
+    ship_line: field('Address', { value: c.address_line ?? '', autocomplete: 'street-address' }, { check: required('Enter your house and street') }),
+    ship_city: field('City', { value: c.city ?? '', autocomplete: 'address-level2' }, { check: required('Enter your city') }),
+    ship_state: field('State', { value: c.state ?? '', autocomplete: 'address-level1' }, { check: required('Enter your state') }),
+    pincode: field('Pincode', { value: c.pincode ?? '', inputMode: 'numeric', maxLength: 6, autocomplete: 'postal-code' }, { check: isPincode }),
+  };
+  f.pincode.input.addEventListener('blur', async () => {
+    if (isPincode(f.pincode.value)) { f.pincode.help.textContent = ''; return; }
+    const { serviceable, courier } = await api(`/api/sf/pincode?pincode=${f.pincode.value}`).catch(() => ({}));
+    f.pincode.help.className = serviceable ? 'ok' : '';
+    f.pincode.help.textContent = serviceable ? `We deliver here${courier ? ` with ${courier}` : ''}` : 'We do not deliver here yet. You can still pick up from the showroom.';
   });
 
-  const orderError = el('p', { className: 'form-error' });
-  const placeBtn = el('button', { className: 'btn btn-primary btn-wide btn-lg', onclick: async () => {
-    placeBtn.disabled = true;
-    orderError.textContent = '';
+  const error = el('p', { className: 'form-error', role: 'alert' });
+  const wanted = () => ({
+    ship_name: f.ship_name, ship_phone: f.ship_phone,
+    ...(fulfillment === 'ship' ? { ship_line: f.ship_line, ship_city: f.ship_city, ship_state: f.ship_state, pincode: f.pincode } : {}),
+    ...(needsPan() ? { pan } : {}),
+  });
+  const pay = button('Pay securely', async () => {
+    error.textContent = '';
+    if (!allValid(Object.values(wanted()))) return;
+    pay.disabled = true;
     try {
-      const fulfillment = document.querySelector('[name=fulfillment]:checked')?.value ?? 'ship';
-      const result = await api('/api/sf/checkout/init', {
-        fulfillment,
-        ship_name: document.querySelector('[name=ship_name]')?.value,
-        ship_phone: document.querySelector('[name=ship_phone]')?.value,
-        ship_line: document.querySelector('[name=ship_line]')?.value,
-        ship_city: document.querySelector('[name=ship_city]')?.value,
-        ship_state: document.querySelector('[name=ship_state]')?.value,
-        pincode: pincodeInput.value,
+      const values = Object.fromEntries(Object.entries(wanted()).map(([k, x]) => [k, x.value]));
+      const order = await api('/api/sf/checkout/init', { fulfillment, ...values });
+      if (values.pan) c.has_pan = true;
+      await openRazorpay(order.checkout, error, async (paid) => {
+        await api('/api/sf/checkout/confirm', { orderId: order.orderId, ...paid });
+        await refreshCart();
+        window.location.hash = '#/account/orders';
+        setTimeout(() => toast(`Thank you. Order ${order.number} is confirmed.`), 300);
       });
-      openRazorpay(result);
     } catch (e) {
-      orderError.textContent = e.message;
-      placeBtn.disabled = false;
+      error.textContent = e.message;
+    } finally {
+      pay.disabled = false;
     }
-  } }, 'Pay securely with Razorpay');
+  }, 'btn wide');
 
-  const subtotal = state.cart.reduce((s, i) => s + (i.pricing?.total_price ?? 0) * i.quantity, 0);
-  const shipping = subtotal >= 1000000 ? 0 : 15000;
-
-  const leftPane = el('div', {},
-    el('div', { className: 'checkout-card' },
-      el('h2', {}, 'Fulfillment'),
-      el('div', { className: 'fulfillment-options' },
-        el('label', { className: 'fulfillment-option' }, el('input', { type: 'radio', name: 'fulfillment', value: 'ship', checked: true }), el('div', {}, el('b', { style: { fontSize: '13px' } }, 'Home delivery'), el('p', { style: { fontSize: '12px', color: 'var(--ink-3)', marginTop: '2px' } }, 'Insured courier'))),
-        el('label', { className: 'fulfillment-option' }, el('input', { type: 'radio', name: 'fulfillment', value: 'pickup' }), el('div', {}, el('b', { style: { fontSize: '13px' } }, 'Pick up'), el('p', { style: { fontSize: '12px', color: 'var(--ink-3)', marginTop: '2px' } }, 'Thrissur showroom'))))),
-    el('div', { className: 'checkout-card' },
-      el('h2', {}, 'Delivery address'),
-      el('div', { className: 'form-row', style: { marginBottom: '12px' } },
-        el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Full name'), el('input', { className: 'form-input', name: 'ship_name', value: c.name ?? '' })),
-        el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Phone'), el('input', { className: 'form-input', name: 'ship_phone', value: c.phone ?? '', inputmode: 'tel' }))),
-      el('div', { className: 'form-group', style: { marginBottom: '12px' } }, el('span', { className: 'form-label' }, 'Address'), el('input', { className: 'form-input', name: 'ship_line', value: c.address_line ?? '' })),
-      el('div', { className: 'form-row', style: { marginBottom: '12px' } },
-        el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'City'), el('input', { className: 'form-input', name: 'ship_city', value: c.city ?? '' })),
-        el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'State'), el('input', { className: 'form-input', name: 'ship_state', value: c.state ?? '' }))),
-      el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Pincode'), pincodeInput, pincodeStatus)));
-
-  const summary = el('div', { className: 'order-summary' },
-    el('h2', {}, 'Order summary'),
-    el('div', { className: 'summary-rows' },
-      ...state.cart.map((i) => el('div', { className: 'summary-row' },
-        el('span', { className: 'label' }, `${i.name} ×${i.quantity}`),
-        el('span', { className: 'value' }, rupees((i.pricing?.total_price ?? 0) * i.quantity)))),
-      el('div', { className: 'summary-row' }, el('span', { className: 'label' }, 'Shipping'), el('span', { className: 'value' }, shipping === 0 ? 'Free' : rupees(shipping)))),
-    el('div', { className: 'summary-divider' }),
-    el('div', { className: 'summary-total' }, el('span', {}, 'Total'), el('span', { className: 'value' }, rupees(subtotal + shipping))),
-    el('p', { className: 'muted', style: { fontSize: '12px', marginTop: '8px', marginBottom: '16px' } }, 'Final price confirmed at payment'),
-    orderError, placeBtn);
-
-  app.replaceChildren(el('div', { className: 'page' },
-    el('h1', { className: 'section-title' }, 'Checkout'),
-    el('div', { className: 'checkout-layout' }, leftPane, summary)));
-}
-
-function openRazorpay(result) {
-  const opts = {
-    ...result.checkout,
-    handler: async (response) => {
-      await api('/api/sf/checkout/confirm', { orderId: result.orderId, ...response });
-      window.location.hash = '#/account/orders';
-    },
+  const address = el('div', { style: { display: 'contents' } }, f.ship_line.node, el('div', { className: 'form-row' }, f.ship_city.node, f.ship_state.node, f.pincode.node));
+  const addressTitle = el('h2', {}, 'Your address');
+  const order = el('div', { style: { display: 'contents' } });
+  // Pick up needs no address and has no delivery charge.
+  const draw = () => {
+    address.hidden = fulfillment === 'pickup';
+    addressTitle.textContent = fulfillment === 'pickup' ? 'Who will collect it?' : 'Your address';
+    pan.node.hidden = !needsPan();
+    const rows = state.cart.map((i) => [i.quantity > 1 ? `${i.name}, ${i.quantity}` : i.name, rupees(i.pricing.base_price * i.quantity)]);
+    order.replaceChildren(state.shop.online_payment
+      ? summary(rows, fulfillment, error, pay, el('p', {}, 'You pay through Razorpay. The final amount is confirmed there.'))
+      : summary(rows, fulfillment, el('p', { className: 'form-error' }, 'Online payment is not open yet.'),
+        el('p', {}, `To buy these pieces, ${state.shop.shop_phone ? `call ${state.shop.shop_phone} or ` : ''}book a visit. Your cart will be kept.`),
+        el('a', { href: '#/appointment', className: 'btn wide' }, 'Book a visit or video call')));
   };
-  if (window.Razorpay) {
-    new window.Razorpay(opts).open();
-  } else {
-    const s = el('script', { src: 'https://checkout.razorpay.com/v1/checkout.js' });
-    s.addEventListener('load', () => new window.Razorpay(opts).open());
-    document.head.append(s);
-  }
+  const choose = (value) => () => { fulfillment = value; draw(); };
+
+  page(pageHead('Checkout'), el('div', { className: 'split' },
+    el('div', {},
+      el('div', { className: 'form-block' }, el('h2', {}, 'How would you like to receive it?'),
+        el('div', { className: 'choices', role: 'radiogroup', 'aria-label': 'Delivery or pick up' },
+          choice('fulfillment', 'ship', 'Home delivery', 'By insured courier', true, choose('ship')),
+          choice('fulfillment', 'pickup', 'Pick up', 'From the showroom', false, choose('pickup')))),
+      el('div', { className: 'form-block' }, addressTitle,
+        el('div', { className: 'form-row' }, f.ship_name.node, f.ship_phone.node), address, pan.node)),
+    order));
+  draw();
 }
+
+// Opens Razorpay's payment window. `paid` gets its signed answer, which the server then checks.
+async function openRazorpay(checkout, errorNode, paid) {
+  if (!window.Razorpay) {
+    await new Promise((done, fail) => {
+      const s = el('script', { src: 'https://checkout.razorpay.com/v1/checkout.js' });
+      s.addEventListener('load', done);
+      s.addEventListener('error', () => {
+        s.remove();
+        fail(new Error('The payment window did not open. Check your connection and try again.'));
+      });
+      document.head.append(s);
+    });
+  }
+  new window.Razorpay({
+    ...checkout,
+    handler: async (answer) => {
+      try { await paid(answer); } catch (e) { errorNode.textContent = e.message; }
+    },
+    modal: { ondismiss: () => { errorNode.textContent = 'The payment was not completed. You can try again when you are ready.'; } },
+  }).open();
+}
+
+// ---- Saved pieces ----
 
 async function renderWishlist() {
-  if (!state.customer) { window.location.hash = '#/account'; return; }
-  const { wishlist } = await api('/api/sf/wishlist').catch(() => ({ wishlist: [] }));
-  app.replaceChildren(el('div', { className: 'page' },
-    el('h1', { className: 'section-title' }, 'Wishlist'),
-    wishlist.length
-      ? el('div', { className: 'product-grid' }, ...wishlist.map(productCard))
-      : el('div', { className: 'empty-state' }, el('p', {}, 'No saved pieces. Tap ♡ on any product to save it.'))));
+  if (!state.customer) { renderLogin('Sign in to see your saved pieces'); return; }
+  const { wishlist } = await api('/api/sf/wishlist');
+  page(pageHead('Saved pieces'), wishlist.length
+    ? el('div', { className: 'product-grid' }, ...wishlist.map((p) => productCard(p, {
+      label: `Remove ${p.name} from saved pieces`, name: 'close', run: async () => {
+        await api(`/api/sf/wishlist/${p.id}/remove`, {});
+        await renderWishlist();
+        toast(`${p.name} removed`, { label: 'Undo', run: async () => { await api(`/api/sf/wishlist/${p.id}`, {}); route(); } });
+      },
+    })))
+    : empty('Nothing saved yet', 'Choose Save on any piece and it will be kept here for you.', el('a', { href: '#/collections/gold', className: 'btn' }, 'Shop gold')));
+}
+
+// ---- Account ----
+
+function renderLogin(title = 'Sign in') {
+  const phone = field('Mobile number', { type: 'tel', autocomplete: 'tel', maxLength: 15 }, { hint: 'We will send a 6-digit code on WhatsApp.', check: isPhone });
+  const code = field('Code', { inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6 }, { check: (v) => (/^\d{6}$/.test(v) ? '' : 'Enter the 6 digits we sent you') });
+  code.node.hidden = true;
+  if (!state.shop.sign_in) {
+    app.replaceChildren(el('div', { className: 'page' }, empty('Online sign-in is not open yet',
+      `Please ${state.shop.shop_phone ? `call ${state.shop.shop_phone}` : 'visit the showroom'} to buy a piece or book a visit.`,
+      el('a', { href: '#/collections/gold', className: 'btn' }, 'Shop gold'))));
+    return;
+  }
+  const error = el('p', { className: 'form-error', role: 'alert' });
+  let sent = false;
+
+  const send = async () => {
+    await api('/api/sf/otp/send', { phone: phone.value });
+    sent = true;
+    code.node.hidden = false;
+    resend.hidden = false;
+    submit.textContent = 'Sign in';
+    code.input.focus();
+  };
+  const attempt = async (btn, task) => {
+    error.textContent = '';
+    btn.disabled = true;
+    try { await task(); } catch (e) { error.textContent = e.message; } finally { btn.disabled = false; }
+  };
+  const submit = el('button', { type: 'submit', className: 'btn wide' }, 'Send code');
+  const resend = button('Send a new code', () => { if (phone.validate()) attempt(resend, send); }, 'link');
+  resend.hidden = true;
+
+  const form = el('form', { className: 'form', noValidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    if (!allValid(sent ? [phone, code] : [phone])) return;
+    attempt(submit, sent ? async () => {
+      const guestCart = state.cart;
+      state.customer = (await api('/api/sf/otp/verify', { phone: phone.value, code: code.value })).customer;
+      // Pieces chosen before signing in come along to the customer's own cart.
+      await refreshCart();
+      const have = new Set(state.cart.map((i) => i.product_id));
+      for (const i of guestCart.filter((g) => !have.has(g.product_id))) {
+        for (let n = 0; n < i.quantity; n++) await api('/api/sf/cart', { productId: i.product_id });
+      }
+      await refreshCart();
+      route();
+    } : send);
+  } }, el('h1', {}, title), phone.node, code.node, error, submit, resend);
+  app.replaceChildren(el('div', { className: 'auth' }, el('img', { src: '/store/media/ear-cuff.jpg', alt: '' }), form));
 }
 
 async function renderAccount(section = 'profile') {
   if (!state.customer) { renderLogin(); return; }
-  const navItems = [['profile', 'Profile'], ['orders', 'Orders'], ['schemes', 'Gold schemes'], ['appointments', 'Appointments']];
-  const nav = el('nav', { className: 'account-nav' },
-    ...navItems.map(([key, label]) => el('a', { href: `#/account/${key}`, className: section === key ? 'active' : '' }, label)),
-    el('button', { className: 'sign-out-btn', onclick: async () => {
-      await api('/api/sf/logout', {}).catch(() => {});
-      state.customer = null;
-      window.location.hash = '#/';
-    } }, 'Sign out'));
-
-  let panel;
-  if (section === 'orders') panel = await ordersPanel();
-  else if (section === 'schemes') panel = await schemesPanel();
-  else if (section === 'appointments') panel = await appointmentsPanel();
-  else panel = await profilePanel();
-
-  app.replaceChildren(el('div', { className: 'page' },
-    el('p', { className: 'section-label' }, state.customer.name || 'Account'),
-    el('h1', { className: 'section-title' }, 'My Account'),
-    el('div', { className: 'account-layout' }, nav, panel)));
+  const panels = { profile: ['Profile', profilePanel], orders: ['Orders', ordersPanel], schemes: ['Savings schemes', schemesPanel], appointments: ['Appointments', appointmentsPanel] };
+  const [, build] = panels[section] ?? panels.profile;
+  const signOut = button('Sign out', () => run(signOut, async () => {
+    await api('/api/sf/logout', {});
+    state.customer = null;
+    await refreshCart();
+    window.location.hash = '#/';
+  }), '');
+  page(pageHead(state.customer.name ? `Hello, ${state.customer.name}` : 'Your account'),
+    el('div', { className: 'account-layout' },
+      el('nav', { className: 'account-nav', 'aria-label': 'Account' },
+        ...Object.entries(panels).map(([key, [label]]) => el('a', { href: `#/account/${key}`, 'aria-current': section === key ? 'page' : null }, label)), signOut),
+      await build()));
 }
+
+const panel = (title, ...children) => el('section', { className: 'panel' }, el('h2', {}, title), ...children);
+const table = (heads, rows) => el('div', { className: 'table-wrap' }, el('table', {},
+  el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { scope: 'col' }, h)))),
+  el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((cell) => el('td', {}, cell)))))));
 
 async function profilePanel() {
   const c = state.customer;
-  const saved = el('p', { style: { fontSize: '13px', color: 'var(--success)', marginTop: '8px' } });
-  const inputs = {
-    name: el('input', { className: 'form-input', value: c.name ?? '' }),
-    email: el('input', { className: 'form-input', type: 'email', value: c.email ?? '' }),
-    pan: el('input', { className: 'form-input', value: c.pan ?? '', maxLength: '10' }),
-    address_line: el('input', { className: 'form-input', value: c.address_line ?? '' }),
-    city: el('input', { className: 'form-input', value: c.city ?? '' }),
-    state: el('input', { className: 'form-input', value: c.state ?? '' }),
-    pincode: el('input', { className: 'form-input', value: c.pincode ?? '', maxLength: '6' }),
+  const optional = (test, message) => (v) => (!v || test.test(v) ? '' : message);
+  const f = {
+    name: field('Full name', { value: c.name ?? '', autocomplete: 'name' }),
+    email: field('Email', { value: c.email ?? '', type: 'email', autocomplete: 'email' }, { check: optional(/^\S+@\S+\.\S+$/, 'Enter an email like name@example.com') }),
+    pan: field('PAN', { maxLength: 10, autocomplete: 'off' }, { hint: c.has_pan ? 'Your PAN is saved. Enter it again only to change it.' : 'Needed only for orders of ₹2,00,000 or more.', check: optional(/^[A-Za-z]{5}\d{4}[A-Za-z]$/, 'A PAN looks like ABCDE1234F') }),
+    address_line: field('Address', { value: c.address_line ?? '', autocomplete: 'street-address' }),
+    city: field('City', { value: c.city ?? '', autocomplete: 'address-level2' }),
+    state: field('State', { value: c.state ?? '', autocomplete: 'address-level1' }),
+    pincode: field('Pincode', { value: c.pincode ?? '', inputMode: 'numeric', maxLength: 6, autocomplete: 'postal-code' }, { check: optional(/^\d{6}$/, 'Enter a 6-digit pincode') }),
   };
-  const waOpt = el('input', { type: 'checkbox', checked: !!c.whatsapp_opt_in });
-  const emailOpt = el('input', { type: 'checkbox', checked: !!c.email_opt_in });
-
-  return el('div', { className: 'account-panel' },
-    el('h2', { className: 'panel-title' }, 'Profile'),
-    el('div', { className: 'form-row', style: { marginBottom: '12px' } },
-      el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Full name'), inputs.name),
-      el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Email'), inputs.email)),
-    el('div', { className: 'form-row', style: { marginBottom: '12px' } },
-      el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'PAN'), inputs.pan),
-      el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Phone (read-only)'), el('input', { className: 'form-input', value: c.phone, disabled: true }))),
-    el('div', { className: 'form-group', style: { marginBottom: '12px' } }, el('span', { className: 'form-label' }, 'Address'), inputs.address_line),
-    el('div', { className: 'form-row', style: { marginBottom: '16px' } },
-      el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'City'), inputs.city),
-      el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'State'), inputs.state),
-      el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Pincode'), inputs.pincode)),
-    el('div', { style: { display: 'flex', gap: '20px', marginBottom: '16px', flexWrap: 'wrap' } },
-      el('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' } }, waOpt, 'WhatsApp alerts'),
-      el('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' } }, emailOpt, 'Email notifications')),
-    saved,
-    el('button', { className: 'btn btn-primary', onclick: async () => {
-      const updated = await api('/api/sf/me', {
-        name: inputs.name.value, email: inputs.email.value, pan: inputs.pan.value,
-        address_line: inputs.address_line.value, city: inputs.city.value,
-        state: inputs.state.value, pincode: inputs.pincode.value,
-        whatsapp_opt_in: waOpt.checked, email_opt_in: emailOpt.checked,
-      });
-      state.customer = updated.customer;
-      saved.textContent = 'Saved.';
-      setTimeout(() => { saved.textContent = ''; }, 2000);
-    } }, 'Save changes'));
+  const phone = field('Mobile number', { value: c.phone, disabled: true }, { hint: 'This is how you sign in.' });
+  const whatsapp = el('input', { type: 'checkbox', checked: !!c.whatsapp_opt_in });
+  const email = el('input', { type: 'checkbox', checked: !!c.email_opt_in });
+  const save = el('button', { type: 'submit', className: 'btn' }, 'Save changes');
+  return panel('Profile', el('form', { className: 'form', noValidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    if (!allValid(Object.values(f))) return;
+    run(save, async () => {
+      const values = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value]));
+      state.customer = (await api('/api/sf/me', { ...values, pan: values.pan.toUpperCase(), whatsapp_opt_in: whatsapp.checked, email_opt_in: email.checked })).customer;
+      toast('Changes saved');
+    });
+  } },
+  el('div', { className: 'form-row' }, f.name.node, phone.node), el('div', { className: 'form-row' }, f.email.node, f.pan.node), f.address_line.node,
+  el('div', { className: 'form-row' }, f.city.node, f.state.node, f.pincode.node),
+  el('div', {}, el('label', { className: 'check' }, whatsapp, 'Send me order updates on WhatsApp'), el('label', { className: 'check' }, email, 'Send me order updates by email')),
+  el('div', {}, save)));
 }
 
 async function ordersPanel() {
-  const { orders } = await api('/api/sf/orders').catch(() => ({ orders: [] }));
-  if (!orders.length) return el('div', { className: 'account-panel' }, el('div', { className: 'empty-state' }, el('p', {}, 'No orders yet.')));
-  return el('div', { className: 'account-panel' },
-    el('h2', { className: 'panel-title' }, 'Order history'),
-    el('table', { className: 'data-table' },
-      el('thead', {}, el('tr', {},
-        el('th', {}, 'Order'), el('th', {}, 'Date'), el('th', {}, 'Total'), el('th', {}, 'Status'), el('th', {}, 'Tracking'))),
-      el('tbody', {}, ...orders.map((o) => el('tr', {},
-        el('td', {}, el('b', {}, o.number)),
-        el('td', {}, dateStr(o.created_at)),
-        el('td', { style: { fontVariantNumeric: 'tabular-nums' } }, rupees(o.total)),
-        el('td', {}, statusPill(o.status)),
-        el('td', {}, o.tracking_id || el('span', { className: 'muted' }, '—')))))));
+  const { orders } = await api('/api/sf/orders');
+  return panel('Orders', orders.length
+    ? table(['Order', 'Date', 'Total', 'Status', 'Tracking'], orders.map((o) => [o.number, dateStr(o.created_at), rupees(o.total), status(o.status), o.tracking_id || 'Not sent yet']))
+    : empty('No orders yet', 'When you buy a piece, you can follow it here.', el('a', { href: '#/collections/gold', className: 'btn' }, 'Shop gold')));
+}
+
+async function schemePaid(paid) {
+  await api('/api/sf/schemes/confirm', paid);
+  if (window.location.hash === '#/account/schemes') await route(); else window.location.hash = '#/account/schemes';
+  setTimeout(() => toast('Thank you. This month is paid.'), 300);
+}
+function payMonth(scheme) {
+  const error = el('p', { className: 'form-error', role: 'alert' });
+  const pay = button(`Pay month ${scheme.count + 1}`, () => run(pay, async () => {
+    error.textContent = '';
+    await openRazorpay((await api(`/api/sf/schemes/${scheme.id}/pay`, {})).checkout, error, schemePaid);
+  }));
+  return el('div', {}, pay, error);
 }
 
 async function schemesPanel() {
-  const { schemes } = await api('/api/sf/schemes').catch(() => ({ schemes: [] }));
-  return el('div', { className: 'account-panel' },
-    el('h2', { className: 'panel-title' }, 'Gold Savings Schemes'),
-    ...schemes.map((s) => {
-      const pct = Math.min(100, Math.round((s.count / s.months) * 100));
-      return el('div', { className: 'scheme-card' },
-        el('div', { className: 'scheme-header' },
-          el('div', {}, el('p', { className: 'scheme-number' }, s.number), el('p', { className: 'scheme-amount' }, `₹${(s.monthly / 100).toLocaleString('en-IN')}/month × ${s.months} months`)),
-          statusPill(s.status)),
-        el('div', { className: 'scheme-progress-wrap' },
-          el('div', { className: 'scheme-progress-label' }, el('span', {}, `${s.count} of ${s.months} instalments`), el('span', {}, rupees(s.paid))),
-          el('div', { className: 'scheme-progress' }, el('div', { className: 'scheme-progress-bar', style: { width: `${pct}%` } }))),
-        s.installments.length && el('table', { className: 'data-table' },
-          el('thead', {}, el('tr', {}, el('th', {}, 'Date'), el('th', {}, 'Amount'), el('th', {}, 'Payment ID'))),
-          el('tbody', {}, ...s.installments.map((i) => el('tr', {},
-            el('td', {}, dateStr(i.created_at)),
-            el('td', { style: { fontVariantNumeric: 'tabular-nums' } }, rupees(i.amount)),
-            el('td', {}, el('span', { className: 'muted', style: { fontSize: '11px' } }, i.razorpay_payment_id || '—')))))));
-    }),
-    el('a', { href: '#/schemes', className: 'btn btn-secondary btn-sm', style: { marginTop: '8px' } }, '+ Enrol in a new scheme'));
+  const { schemes } = await api('/api/sf/schemes');
+  if (!schemes.length) return panel('Savings schemes', empty('No savings scheme yet', 'Put aside from ₹500 a month towards your next piece.', el('a', { href: '#/schemes', className: 'btn' }, 'Start a savings scheme')));
+  return panel('Savings schemes', ...schemes.map((s) => el('article', { className: 'scheme' },
+    el('div', { className: 'scheme-head' }, el('div', {}, el('h3', {}, s.number), el('p', { className: 'quiet' }, `${rupees(s.monthly)} a month for ${s.months} months`)), status(s.status)),
+    s.status === 'active' && s.count < s.months && state.shop.online_payment && payMonth(s),
+    el('progress', { max: s.months, value: s.count, 'aria-label': 'Instalments paid' }),
+    el('p', { className: 'quiet' }, `${s.count} of ${s.months} instalments paid, ${rupees(s.paid)} so far`),
+    s.installments.length > 0 && table(['Date', 'Amount', 'Payment'], s.installments.map((i) => [dateStr(i.created_at), rupees(i.amount), i.razorpay_payment_id || 'Not recorded'])))),
+  link('#/schemes', 'Start another scheme'));
 }
 
 async function appointmentsPanel() {
-  const { appointments } = await api('/api/sf/appointments').catch(() => ({ appointments: [] }));
-  return el('div', { className: 'account-panel' },
-    el('h2', { className: 'panel-title' }, 'Appointments'),
-    appointments.length
-      ? el('table', { className: 'data-table' },
-          el('thead', {}, el('tr', {}, el('th', {}, 'Type'), el('th', {}, 'When'), el('th', {}, 'Status'))),
-          el('tbody', {}, ...appointments.map((a) => el('tr', {},
-            el('td', {}, a.kind === 'video_call' ? 'Video call' : 'In-store visit'),
-            el('td', {}, new Date(a.scheduled_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })),
-            el('td', {}, statusPill(a.status))))))
-      : el('div', { className: 'empty-state' }, el('p', {}, 'No appointments booked.')),
-    el('a', { href: '#/appointment', className: 'btn btn-secondary btn-sm', style: { marginTop: '12px' } }, 'Book appointment'));
+  const { appointments } = await api('/api/sf/appointments');
+  return panel('Appointments', appointments.length
+    ? [table(['Type', 'When', 'Status'], appointments.map((a) => [a.kind === 'video_call' ? 'Video call' : 'Showroom visit', new Date(a.scheduled_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }), status(a.status)])), link('#/appointment', 'Book another')]
+    : empty('Nothing booked', 'See pieces in the showroom, or on a video call from home.', el('a', { href: '#/appointment', className: 'btn' }, 'Book a visit or video call')));
 }
 
-function renderLogin() {
-  const phoneInput = el('input', { className: 'form-input', type: 'tel', placeholder: '10-digit mobile number', maxLength: '15', inputmode: 'numeric' });
-  const codeInput = el('input', { className: 'form-input', type: 'text', placeholder: 'Enter 6-digit OTP', maxLength: '6', inputmode: 'numeric' });
-  const errorEl = el('p', { className: 'form-error' });
-  const codeGroup = el('div', { className: 'form-group', hidden: true }, el('span', { className: 'form-label' }, 'OTP'), codeInput);
-
-  const sendBtn = el('button', { className: 'btn btn-primary btn-wide', onclick: async () => {
-    errorEl.textContent = '';
-    sendBtn.disabled = true;
-    try {
-      await api('/api/sf/otp/send', { phone: phoneInput.value.trim() });
-      codeGroup.removeAttribute('hidden');
-      verifyBtn.removeAttribute('hidden');
-      sendBtn.textContent = 'Resend OTP';
-    } catch (e) {
-      errorEl.textContent = e.message;
-    } finally {
-      sendBtn.disabled = false;
-    }
-  } }, 'Send OTP');
-
-  const verifyBtn = el('button', { className: 'btn btn-primary btn-wide', hidden: true, style: { marginTop: '8px' }, onclick: async () => {
-    errorEl.textContent = '';
-    verifyBtn.disabled = true;
-    try {
-      const { customer } = await api('/api/sf/otp/verify', { phone: phoneInput.value.trim(), code: codeInput.value.trim() });
-      state.customer = customer;
-      window.location.hash = '#/account';
-    } catch (e) {
-      errorEl.textContent = e.message;
-      verifyBtn.disabled = false;
-    }
-  } }, 'Verify & sign in');
-
-  app.replaceChildren(el('div', { className: 'auth-wrap' },
-    el('div', { className: 'auth-card' },
-      el('h2', {}, 'Sign in'),
-      el('p', {}, 'Enter your mobile number. We\'ll send a one-time password via WhatsApp.'),
-      el('div', { className: 'form-group', style: { marginBottom: '12px' } }, el('span', { className: 'form-label' }, 'Mobile number'), phoneInput),
-      codeGroup,
-      errorEl, sendBtn, verifyBtn)));
-}
+// ---- Services ----
 
 async function renderSchemes() {
-  if (!state.customer) { renderLogin(); return; }
-  const { rates } = await api('/api/sf/rates').catch(() => ({ rates: [] }));
-  const gold22 = rates.find((r) => r.purity === '22K');
-  const errorEl = el('p', { className: 'form-error' });
-  const monthlyInput = el('input', { className: 'form-input', type: 'number', min: '500', placeholder: '5000', inputmode: 'numeric' });
-  const monthsInput = el('input', { className: 'form-input', type: 'number', min: '1', max: '11', value: '11' });
-
-  app.replaceChildren(el('div', { className: 'page' },
-    el('p', { className: 'section-label' }, 'Services'),
-    el('h1', { className: 'section-title' }, 'Gold Savings Scheme'),
-    gold22 && el('div', { className: 'notice notice-gold', style: { marginBottom: '20px' } }, `22K rate today: ₹${(gold22.paise_per_gram / 100).toFixed(0)}/g`),
-    el('div', { className: 'checkout-card', style: { maxWidth: '480px' } },
-      el('h2', {}, 'Enrol'),
-      el('div', { className: 'form-row', style: { marginBottom: '12px' } },
-        el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Monthly amount ₹'), monthlyInput),
-        el('div', { className: 'form-group' }, el('span', { className: 'form-label' }, 'Duration (up to 11 months)'), monthsInput)),
-      errorEl,
-      el('button', { className: 'btn btn-primary', onclick: async () => {
-        errorEl.textContent = '';
-        const monthly = Number(monthlyInput.value);
-        if (!monthly || monthly < 500) { errorEl.textContent = 'Enter a valid monthly amount (min ₹500)'; return; }
-        try {
-          const result = await api('/api/sf/schemes', { monthly, months: Number(monthsInput.value), bonus: 0 });
-          openRazorpay({ ...result, orderId: result.schemeId, checkout: { ...result.checkout, description: 'Gold savings scheme — first instalment' } });
-        } catch (e) {
-          errorEl.textContent = e.message;
-        }
-      } }, 'Pay first instalment & enrol'))));
+  if (!state.customer) { renderLogin('Sign in to start saving'); return; }
+  const amount = field('Monthly amount in rupees', { inputMode: 'numeric', value: '5000' }, { hint: 'From ₹500.', check: (v) => (Number(v) >= 500 ? '' : 'Enter ₹500 or more') });
+  const months = field('Number of months', { inputMode: 'numeric', value: '11' }, { hint: 'Up to 11.', check: (v) => (/^\d+$/.test(v) && v >= 1 && v <= 11 ? '' : 'Choose between 1 and 11 months') });
+  const total = el('p', { className: 'quiet', role: 'status' });
+  const draw = () => { const sum = Number(amount.value) * Number(months.value); total.textContent = sum > 0 ? `You will have saved ${rupees(sum * 100)}.` : ''; };
+  amount.input.addEventListener('input', draw);
+  months.input.addEventListener('input', draw);
+  draw();
+  const error = el('p', { className: 'form-error', role: 'alert' });
+  const pay = el('button', { type: 'submit', className: 'btn' }, 'Pay the first month');
+  page(pageHead('Save a little each month', 'Choose an amount and how long to save. You pay the first month now and the rest month by month.'),
+    el('form', { className: 'form', noValidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      error.textContent = '';
+      if (!allValid([amount, months])) return;
+      pay.disabled = true;
+      try {
+        const result = await api('/api/sf/schemes', { monthly: Number(amount.value), months: Number(months.value) });
+        await openRazorpay(result.checkout, error, schemePaid);
+      } catch (err) { error.textContent = err.message; } finally { pay.disabled = false; }
+    } }, el('div', { className: 'form-row' }, amount.node, months.node), total, error, el('div', {}, pay)));
 }
 
 async function renderAppointment() {
-  if (!state.customer) { renderLogin(); return; }
-  let selectedSlot = null;
-  let selectedKind = 'in_store';
-  const today = new Date();
-  const slots = [];
-  for (let d = 1; d <= 10; d++) {
-    const dt = new Date(today.getTime() + d * 86400000);
-    const dateKey = dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    ['11:00', '12:00', '15:00', '16:00', '17:00'].forEach((t) => slots.push({ dateKey, time: t, label: `${dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} ${t}` }));
-  }
-
-  const slotGrid = el('div', { className: 'appt-slots', style: { marginBottom: '20px' } },
-    ...slots.slice(0, 15).map((s) => {
-      const btn = el('button', { className: 'appt-slot', onclick: () => {
-        selectedSlot = `${s.dateKey}T${s.time}:00`;
-        slotGrid.querySelectorAll('.appt-slot').forEach((b) => b.classList.remove('selected'));
-        btn.classList.add('selected');
-      } }, s.label);
-      return btn;
-    }));
-
-  const errorEl = el('p', { className: 'form-error' });
-  const noteInput = el('input', { className: 'form-input', placeholder: 'e.g. Looking for bridal necklace set' });
-
-  app.replaceChildren(el('div', { className: 'page' },
-    el('p', { className: 'section-label' }, 'Services'),
-    el('h1', { className: 'section-title' }, 'Book an Appointment'),
-    el('div', { className: 'checkout-card', style: { maxWidth: '600px' } },
-      el('h2', {}, 'Type'),
-      el('div', { className: 'fulfillment-options', style: { marginBottom: '20px' } },
-        el('label', { className: 'fulfillment-option' }, el('input', { type: 'radio', name: 'appt-kind', value: 'in_store', checked: true, onchange: () => { selectedKind = 'in_store'; } }), el('div', {}, el('b', { style: { fontSize: '13px' } }, 'Visit showroom'), el('p', { style: { fontSize: '12px', color: 'var(--ink-3)', marginTop: '2px' } }, 'Thrissur, Kerala'))),
-        el('label', { className: 'fulfillment-option' }, el('input', { type: 'radio', name: 'appt-kind', value: 'video_call', onchange: () => { selectedKind = 'video_call'; } }), el('div', {}, el('b', { style: { fontSize: '13px' } }, 'Video call'), el('p', { style: { fontSize: '12px', color: 'var(--ink-3)', marginTop: '2px' } }, 'Google Meet or WhatsApp')))),
-      el('h2', {}, 'Choose a slot'),
-      slotGrid,
-      el('div', { className: 'form-group', style: { marginBottom: '16px' } }, el('span', { className: 'form-label' }, 'Note (optional)'), noteInput),
-      errorEl,
-      el('button', { className: 'btn btn-primary', onclick: async () => {
-        if (!selectedSlot) { errorEl.textContent = 'Select a time slot'; return; }
-        await api('/api/sf/appointments', { kind: selectedKind, scheduledAt: selectedSlot, note: noteInput.value });
-        window.location.hash = '#/account/appointments';
-      } }, 'Confirm appointment'))));
+  if (!state.customer) { renderLogin('Sign in to book a time'); return; }
+  let kind = 'in_store';
+  const days = Array.from({ length: 10 }, (_, i) => new Date(Date.now() + (i + 1) * 86400000));
+  const key = (d) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const picked = { day: key(days[0]), time: null };
+  const picker = (name, options) => {
+    const chips = options.map(([value, label]) => {
+      const chip = button(label, () => { picked[name] = value; error.textContent = ''; mark(); }, 'chip');
+      return [value, chip];
+    });
+    const mark = () => chips.forEach(([v, chip]) => chip.setAttribute('aria-pressed', String(picked[name] === v)));
+    mark();
+    return el('div', { className: 'chips' }, ...chips.map(([, chip]) => chip));
+  };
+  const error = el('p', { className: 'form-error', role: 'alert' });
+  const note = field('What would you like to see?', {}, { hint: 'Optional. For example, a bridal necklace around 40 g.' });
+  const book = button('Book this time', () => {
+    if (!picked.time) { error.textContent = 'Choose a time first'; return; }
+    run(book, async () => {
+      await api('/api/sf/appointments', { kind, scheduledAt: `${picked.day}T${picked.time}:00`, note: note.value });
+      window.location.hash = '#/account/appointments';
+      setTimeout(() => toast('Your request is in. We will confirm the time with you.'), 300);
+    });
+  });
+  page(pageHead('Book a visit or video call', 'Tell us what you have in mind and we will have pieces ready.'),
+    el('div', { className: 'form' },
+      el('div', { className: 'choices', role: 'radiogroup', 'aria-label': 'Type of appointment' },
+        choice('kind', 'in_store', 'Showroom visit', state.shop.shop_address || 'At our showroom', true, () => { kind = 'in_store'; }),
+        choice('kind', 'video_call', 'Video call', 'Google Meet or WhatsApp', false, () => { kind = 'video_call'; })),
+      el('fieldset', {}, el('legend', {}, 'Day'), picker('day', days.map((d) => [key(d), d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })]))),
+      el('fieldset', {}, el('legend', {}, 'Time'), picker('time', [['11:00', '11 am'], ['12:00', '12 noon'], ['15:00', '3 pm'], ['16:00', '4 pm'], ['17:00', '5 pm']])),
+      note.node, error, el('div', {}, book)));
 }
 
-// Search overlay
-$('search-btn').addEventListener('click', () => { $('search-bar').removeAttribute('hidden'); $('search-input').focus(); });
-$('search-close').addEventListener('click', () => { $('search-bar').setAttribute('hidden', ''); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('search-bar').setAttribute('hidden', ''); });
-$('search-input').addEventListener('input', async () => {
-  const q = $('search-input').value.trim().toLowerCase();
-  const results = $('search-results');
-  if (!q || q.length < 2) { results.replaceChildren(); return; }
-  const { products } = await api('/api/sf/products').catch(() => ({ products: [] }));
-  const matches = products.filter((p) => `${p.name} ${p.purity} ${p.occasion}`.toLowerCase().includes(q)).slice(0, 8);
-  results.replaceChildren(...(matches.length
-    ? matches.map((p) => el('a', {
-        href: `#/product/${p.slug}`,
-        className: 'search-result',
-        onclick: () => { $('search-bar').setAttribute('hidden', ''); },
-      },
-      el('div', {},
-        el('p', { className: 'search-result-name' }, p.name),
-        el('p', { className: 'search-result-meta' }, `${p.purity} · ${Number(p.net_weight).toFixed(2)} g`)),
-      el('span', { className: 'search-result-price' }, p.pricing ? rupees(p.pricing.total_price) : '—')))
-    : [el('p', { style: { padding: '16px', color: 'var(--ink-4)', fontSize: '13px' } }, 'No results found')]));
-});
-
-window.addEventListener('hashchange', () => {
-  window.scrollTo({ top: 0, behavior: 'instant' });
-  route();
-});
 boot();

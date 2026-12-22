@@ -1,8 +1,10 @@
 const WA_TOKEN = process.env.WA_TOKEN ?? '';
 const WA_PHONE_ID = process.env.WA_PHONE_ID ?? '';
 
+export const whatsappReady = Boolean(WA_TOKEN && WA_PHONE_ID);
+
 async function whatsapp(to, template, params = []) {
-  if (!WA_TOKEN || !WA_PHONE_ID) {
+  if (!whatsappReady) {
     console.log(`[notify] wa to=${to} template=${template}`, params);
     return;
   }
@@ -11,7 +13,7 @@ async function whatsapp(to, template, params = []) {
     headers: { Authorization: `Bearer ${WA_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       messaging_product: 'whatsapp',
-      to: to.replace(/^\+?/, '+91').replace(/\s/g, ''),
+      to: `91${to.replace(/\D/g, '').slice(-10)}`,
       type: 'template',
       template: {
         name: template, language: { code: 'en' },
@@ -19,7 +21,7 @@ async function whatsapp(to, template, params = []) {
       },
     }),
   });
-  if (!res.ok) console.error('[notify] whatsapp failed:', await res.text());
+  if (!res.ok) throw new Error(`WhatsApp refused ${template}: ${await res.text()}`);
 }
 
 export async function sendOtp(phone, code) {

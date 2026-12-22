@@ -5,6 +5,7 @@ import { dashboard } from './views/home.js';
 import { newBill, bills, estimates, customers } from './views/sales.js';
 import { stock, stockCheck, rates } from './views/stock.js';
 import { orders, repairs, karigars, schemes, loans } from './views/services.js';
+import { storeProducts, storeOrders } from './views/store.js';
 import { purchases, accounts, staff, reports, settings } from './views/office.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +16,7 @@ const MENU = [
   ['Stock', [['stock', 'Items', stock], ['check', 'Stock check', stockCheck], ['rates', 'Metal rates', rates]]],
   ['Services', [['orders', 'Customer orders', orders], ['repairs', 'Repairs', repairs],
     ['karigars', 'Karigars', karigars], ['schemes', 'Savings schemes', schemes], ['loans', 'Gold loans', loans, true]]],
+  ['Online store', [['store', 'Store products', storeProducts, true], ['weborders', 'Online orders', storeOrders, true]]],
   ['Back office', [['purchases', 'Purchases', purchases, true], ['accounts', 'Cash and bank', accounts, true],
     ['staff', 'Staff and payroll', staff, true], ['reports', 'Reports', reports, true],
     ['settings', 'Settings', settings, true]]],
@@ -111,7 +113,7 @@ async function boot() {
   $('avatar').textContent = state.user.username.slice(0, 1);
 
   // Build nav with visible group headings
-  $('nav').replaceChildren(...MENU.flatMap(([group, items]) => [el('h2', {}, group),
+  $('nav').replaceChildren(...MENU.flatMap(([group, items]) => [items.some(([, , , adminOnly]) => !adminOnly || isAdmin()) && el('h2', {}, group),
     ...items.filter(([, , , adminOnly]) => !adminOnly || isAdmin())
       .map(([key, label]) => el('a', {
         href: `#${key}`, title: label,
@@ -119,7 +121,7 @@ async function boot() {
         onclick: (event) => {
           if (window.location.hash === `#${key}`) { event.preventDefault(); guard(render)(); }
         },
-      }, icon(key), el('span', {}, label)))]));
+      }, icon(key), el('span', {}, label)))].filter(Boolean)));
 
   $('find').replaceChildren(icon('search'), el('span', {}, 'Search'), el('kbd', {}, 'Ctrl K'));
 
