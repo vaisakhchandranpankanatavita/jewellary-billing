@@ -140,11 +140,12 @@ $('search-input').addEventListener('input', async () => {
 
 async function boot() {
   state.shop = await api('/api/sf/shop').catch(() => ({}));
-  if (state.shop.shop_name) {
-    $('brand-name').textContent = state.shop.shop_name;
-    $('footer-brand').textContent = state.shop.shop_name;
-  }
-  $('footer-address').textContent = [state.shop.shop_address, state.shop.shop_phone].filter(Boolean).join('\n');
+  state.shop.shop_name ||= 'Aurvella Jewels'; // a placeholder until the shop saves its own name
+  $('brand-name').textContent = state.shop.shop_name;
+  $('footer-brand').textContent = state.shop.shop_name;
+  const reach = [state.shop.shop_address, state.shop.shop_phone].filter(Boolean).join('\n');
+  $('footer-address').textContent = reach || 'Book a time and we will show you around.';
+  $('footer-name').textContent = state.shop.shop_name;
   state.customer = (await api('/api/sf/me').catch(() => ({}))).customer ?? null;
   await Promise.all([refreshRates(), refreshCart()]);
   route();
@@ -188,6 +189,8 @@ async function route() {
     page(empty('This page did not load', 'Check your connection, then try again.', button('Try again', route)));
   }
 }
+$('footer-year').textContent = new Date().getFullYear();
+$('to-top').addEventListener('click', () => window.scrollTo({ top: 0 }));
 window.addEventListener('hashchange', () => { document.querySelector('.toast')?.remove(); window.scrollTo({ top: 0, behavior: 'instant' }); route(); });
 
 const empty = (title, text, ...actions) => el('div', { className: 'empty' }, el('h2', {}, title), text && el('p', {}, text), ...actions);
@@ -378,6 +381,31 @@ function rateStrip() {
     link('#/rates', 'See all rates')));
 }
 
+const TYPES = [
+  ['Rings', /\b(ring|band)\b/i], ['Earrings', /\b(earrings?|studs|hoops|drops)\b/i],
+  ['Necklaces', /\b(necklace|pendant|chain)\b/i], ['Bangles and bracelets', /\b(bangles?|bracelet)\b/i],
+];
+// Every piece on the home page, narrowed by the kind of piece.
+function everyPiece(products) {
+  const kinds = [['All pieces', products], ...TYPES.map(([label, word]) => [label, products.filter((p) => word.test(p.name))])]
+    .filter(([, list]) => list.length);
+  const grid = el('div', { className: 'product-grid' });
+  const tabs = kinds.map(([label, list]) => button(label, (e) => show(e.currentTarget, list), 'chip'));
+  function show(tab, list) {
+    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
+    grid.replaceChildren(...list.map((p) => productCard(p)));
+  }
+  show(tabs[0], products);
+  return el('section', { className: 'section tight' }, el('h2', {}, 'Find your piece'),
+    el('div', { className: 'filter-set budget-set' }, ...tabs), grid);
+}
+
+// A full-width photograph that drifts a little slower than the page.
+const scene = (src, title, text, href, action, side = '') => el('section', { className: `scene ${side}` },
+  photo(src),
+  el('div', { className: 'scene-copy' }, el('h2', {}, title), el('p', {}, text),
+    el('a', { href, className: 'btn light on-film' }, action)));
+
 async function renderHome() {
   if (!app.querySelector('.hero')) app.replaceChildren(hero());
   const [{ collections }, { products }] = await Promise.all([api('/api/sf/collections'), api('/api/sf/products')]);
@@ -392,11 +420,11 @@ async function renderHome() {
       banner('', '#/collections/diamond', 'products/diamond-pendant-styled', 'Diamonds, set in gold', 'Rings, pendants and drops.', 'Shop diamonds'),
       banner('', '#/collections/gold', 'products/bangle-set', 'Bangles to stack', '22K and 18K gold.', 'Shop gold')),
     budget(products),
+    scene('hero-poster', 'Try it on first', 'Come to the showroom, or see a piece on a video call.', '#/appointment', 'Book a visit'),
+    products.length ? everyPiece(products) : null,
     rateStrip(),
     ledgerBand(products),
-    el('div', { className: 'duo' },
-      banner('', '#/appointment', 'dusk', 'Try it on first', 'At the showroom, or on a video call.', 'Book a visit'),
-      banner('', '#/schemes', 'ear-cuff', 'Save a little each month', 'From ₹500 a month, for up to 11 months.', 'Start saving')),
+    scene('bangles', 'Save a little each month', 'From ₹500 a month, for up to 11 months, towards your next piece.', '#/schemes', 'Start saving', 'end'),
   ].filter(Boolean));
 }
 
@@ -587,10 +615,10 @@ async function renderCheckout() {
   const pan = field('PAN', { maxLength: 10, autocomplete: 'off' }, {
     hint: 'Needed by law for orders of ₹2,00,000 or more.', check: (v) => (/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(v) ? '' : 'Enter your PAN, such as ABCDE1234F'),
   });
-  const needsPan = () => totals(fulfillment).total >= 20000000 && !c.has_pan;
+  const needsPan = () => !state.shop.demo && totals(fulfillment).total >= 20000000 && !c.has_pan;
   const f = {
     ship_name: field('Full name', { value: c.name ?? '', autocomplete: 'name' }, { check: required('Enter the name for this order') }),
-    ship_phone: field('Mobile number', { value: c.phone ?? '', type: 'tel', autocomplete: 'tel' }, { check: isPhone }),
+    ship_phone: field('Mobile number', { value: c.phone?.startsWith('demo-') ? '' : c.phone ?? '', type: 'tel', autocomplete: 'tel' }, { check: isPhone }),
     ship_line: field('Address', { value: c.address_line ?? '', autocomplete: 'street-address' }, { check: required('Enter your house and street') }),
     ship_city: field('City', { value: c.city ?? '', autocomplete: 'address-level2' }, { check: required('Enter your city') }),
     ship_state: field('State', { value: c.state ?? '', autocomplete: 'address-level1' }, { check: required('Enter your state') }),
@@ -609,7 +637,7 @@ async function renderCheckout() {
     ...(fulfillment === 'ship' ? { ship_line: f.ship_line, ship_city: f.ship_city, ship_state: f.ship_state, pincode: f.pincode } : {}),
     ...(needsPan() ? { pan } : {}),
   });
-  const pay = button('Pay securely', async () => {
+  const pay = button(state.shop.demo ? 'Place trial order' : 'Pay securely', async () => {
     error.textContent = '';
     if (!allValid(Object.values(wanted()))) return;
     pay.disabled = true;
@@ -617,12 +645,14 @@ async function renderCheckout() {
       const values = Object.fromEntries(Object.entries(wanted()).map(([k, x]) => [k, x.value]));
       const order = await api('/api/sf/checkout/init', { fulfillment, ...values });
       if (values.pan) c.has_pan = true;
-      await openRazorpay(order.checkout, error, async (paid) => {
+      const finish = async (paid) => {
         await api('/api/sf/checkout/confirm', { orderId: order.orderId, ...paid });
         await refreshCart();
         window.location.hash = '#/account/orders';
-        setTimeout(() => toast(`Thank you. Order ${order.number} is confirmed.`), 300);
-      });
+        setTimeout(() => toast(order.demo ? `Trial order ${order.number} placed. No money was taken.` : `Thank you. Order ${order.number} is confirmed.`), 300);
+      };
+      if (order.demo) await finish();
+      else await openRazorpay(order.checkout, error, finish);
     } catch (e) {
       error.textContent = e.message;
     } finally {
@@ -639,7 +669,9 @@ async function renderCheckout() {
     addressTitle.textContent = fulfillment === 'pickup' ? 'Who will collect it?' : 'Your address';
     pan.node.hidden = !needsPan();
     const rows = state.cart.map((i) => [i.quantity > 1 ? `${i.name}, ${i.quantity}` : i.name, rupees(i.pricing.base_price * i.quantity)]);
-    order.replaceChildren(state.shop.online_payment
+    order.replaceChildren(state.shop.demo
+      ? summary(rows, fulfillment, error, pay, el('p', {}, 'Trial order: no payment is taken and nothing will be sent. Use made-up details.'))
+      : state.shop.online_payment
       ? summary(rows, fulfillment, error, pay, el('p', {}, 'You pay through Razorpay. The final amount is confirmed there.'))
       : summary(rows, fulfillment, el('p', { className: 'form-error' }, 'Online payment is not open yet.'),
         el('p', {}, `To buy these pieces, ${state.shop.shop_phone ? `call ${state.shop.shop_phone} or ` : ''}book a visit. Your cart will be kept.`),
@@ -699,10 +731,32 @@ async function renderWishlist() {
 
 // ---- Account ----
 
+// Pieces chosen before signing in come along to the customer's own cart.
+async function bringCart(guestCart) {
+  await refreshCart();
+  const have = new Set(state.cart.map((i) => i.product_id));
+  for (const i of guestCart.filter((g) => !have.has(g.product_id))) {
+    for (let n = 0; n < i.quantity; n++) await api('/api/sf/cart', { productId: i.product_id });
+  }
+  await refreshCart();
+}
+
 function renderLogin(title = 'Sign in') {
   const phone = field('Mobile number', { type: 'tel', autocomplete: 'tel', maxLength: 15 }, { hint: 'We will send a 6-digit code on WhatsApp.', check: isPhone });
   const code = field('Code', { inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6 }, { check: (v) => (/^\d{6}$/.test(v) ? '' : 'Enter the 6 digits we sent you') });
   code.node.hidden = true;
+  if (state.shop.demo_sign_in) {
+    const enter = button('Continue as a trial shopper', () => run(enter, async () => {
+      const guestCart = state.cart;
+      state.customer = (await api('/api/sf/demo/sign-in', {})).customer;
+      await bringCart(guestCart);
+      route();
+    }), 'btn wide');
+    app.replaceChildren(el('div', { className: 'auth' }, el('img', { src: '/store/media/ear-cuff.jpg', alt: '' }),
+      el('div', { className: 'form' }, el('h1', {}, title),
+        el('p', {}, 'This is a trial shop. You can go all the way to a placed order without a mobile number or payment.'), enter)));
+    return;
+  }
   if (!state.shop.sign_in) {
     app.replaceChildren(el('div', { className: 'page' }, empty('Online sign-in is not open yet',
       `Please ${state.shop.shop_phone ? `call ${state.shop.shop_phone}` : 'visit the showroom'} to buy a piece or book a visit.`,
@@ -735,13 +789,7 @@ function renderLogin(title = 'Sign in') {
     attempt(submit, sent ? async () => {
       const guestCart = state.cart;
       state.customer = (await api('/api/sf/otp/verify', { phone: phone.value, code: code.value })).customer;
-      // Pieces chosen before signing in come along to the customer's own cart.
-      await refreshCart();
-      const have = new Set(state.cart.map((i) => i.product_id));
-      for (const i of guestCart.filter((g) => !have.has(g.product_id))) {
-        for (let n = 0; n < i.quantity; n++) await api('/api/sf/cart', { productId: i.product_id });
-      }
-      await refreshCart();
+      await bringCart(guestCart);
       route();
     } : send);
   } }, el('h1', {}, title), phone.node, code.node, error, submit, resend);

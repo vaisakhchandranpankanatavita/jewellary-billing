@@ -67,6 +67,11 @@ export default function storefront(db, ctx, route, readPhoto) {
   // The demo prints sign-in codes in its own window instead of sending them.
   const canSendCodes = whatsappReady || Boolean(ctx.demoLogins);
 
+  // Trial shopping with mock data: switched on by the store_demo setting, and off by itself once payments work.
+  const demoShop = () => !payments.ready && one("SELECT value FROM settings WHERE key = 'store_demo'")?.value === '1';
+  // A trial visitor gets an empty account of their own. Never one found by phone number, which anyone could type.
+  const demoSignIn = () => demoShop() && !whatsappReady;
+
   // ---- Catalogue (public) ----
 
   // Only what a shop prints on its signboard; the full settings stay behind a login.
@@ -74,7 +79,7 @@ export default function storefront(db, ctx, route, readPhoto) {
     const rows = all("SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone')");
     return {
       ...Object.fromEntries(rows.map((r) => [r.key, r.value])),
-      online_payment: payments.ready, sign_in: canSendCodes,
+      online_payment: payments.ready, sign_in: canSendCodes, demo: demoShop(), demo_sign_in: demoSignIn(),
     };
   });
 
@@ -123,6 +128,7 @@ export default function storefront(db, ctx, route, readPhoto) {
   route('GET', '/api/sf/rates', 'public', () => ({ rates: ctx.currentRates() }));
 
   route('GET', '/api/sf/pincode', 'public', ({ query }) => {
+    if (demoShop()) return { serviceable: 1, courier: '', cod: 0 };
     const pincode = text(query.get('pincode') ?? '', 'Pincode', { max: 6 });
     const row = one('SELECT * FROM sf_pincodes WHERE pincode = ?', pincode);
     return { serviceable: row?.serviceable ?? 0, courier: row?.courier ?? '', cod: row?.cod_available ?? 0 };
@@ -158,10 +164,20 @@ export default function storefront(db, ctx, route, readPhoto) {
       const id = insert('sf_customers', { phone, created_at: stamp() });
       customer = one('SELECT * FROM sf_customers WHERE id = ?', id);
     }
+    return startSession(res, customer);
+  });
+
+  function startSession(res, customer) {
     const token = randomBytes(32).toString('hex');
     insert('sf_sessions', { token, customer_id: customer.id, expires_at: new Date(Date.now() + SESSION_MS).toISOString() });
     res.setHeader('Set-Cookie', `sfsid=${token}; HttpOnly; SameSite=Strict; Path=/`);
     return { customer: publicCustomer(customer) };
+  }
+
+  route('POST', '/api/sf/demo/sign-in', 'public', ({ res }) => {
+    if (!demoSignIn()) throw new HttpError(404, 'Not found');
+    const id = insert('sf_customers', { phone: `demo-${randomBytes(6).toString('hex')}`, created_at: stamp() });
+    return startSession(res, one('SELECT * FROM sf_customers WHERE id = ?', id));
   });
 
   route('POST', '/api/sf/logout', 'public', ({ req, res }) => {
@@ -323,7 +339,8 @@ export default function storefront(db, ctx, route, readPhoto) {
       ship_state: text(ship ? body.ship_state : '', 'State', { required: ship, max: 60 }),
       ship_pincode: text(ship ? body.pincode : '', 'Pincode', { required: ship, max: 6 }),
     };
-    if (ship && !one('SELECT 1 FROM sf_pincodes WHERE pincode = ? AND serviceable = 1', address.ship_pincode)) {
+    const demo = demoShop();
+    if (ship && !demo && !one('SELECT 1 FROM sf_pincodes WHERE pincode = ? AND serviceable = 1', address.ship_pincode)) {
       throw bad(`We don't deliver to pincode ${address.ship_pincode} yet`);
     }
 
@@ -339,13 +356,14 @@ export default function storefront(db, ctx, route, readPhoto) {
     const totals = cartTotal(cartItems, rates, coupon, fulfillment);
     if (coupon && totals.subtotal < coupon.min_order) throw bad('Your order is below the minimum for this coupon');
 
-    const pan = optional(body.pan, 'PAN', 10).toUpperCase() || c.pan;
+    // A trial order asks for no identity numbers.
+    const pan = demo ? '' : optional(body.pan, 'PAN', 10).toUpperCase() || c.pan;
     if (pan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)) throw bad('PAN must look like ABCDE1234F');
-    if (totals.total >= 20000000 && !pan) throw bad('Add your PAN for orders of ₹2,00,000 or more');
-    if (pan !== c.pan) run('UPDATE sf_customers SET pan = ? WHERE id = ?', pan, c.id);
+    if (!demo && totals.total >= 20000000 && !pan) throw bad('Add your PAN for orders of ₹2,00,000 or more');
+    if (!demo && pan !== c.pan) run('UPDATE sf_customers SET pan = ? WHERE id = ?', pan, c.id);
 
-    const number = nextOrderNumber();
-    const rzOrder = await payments.createOrder({ amount: totals.total, receipt: number });
+    const number = demo ? `DEMO-${randomBytes(4).toString('hex').toUpperCase()}` : nextOrderNumber();
+    const rzOrder = demo ? { id: '' } : await payments.createOrder({ amount: totals.total, receipt: number });
 
     // GST follows where the piece is handed over: here for pick up, otherwise the delivery state.
     const local = !ship || address.ship_state.toUpperCase() === 'KERALA';
@@ -353,7 +371,7 @@ export default function storefront(db, ctx, route, readPhoto) {
     const orderId = ctx.tx(() => {
       const id = insert('sf_orders', {
         number, customer_id: c.id, fulfillment, ...address, pan,
-        razorpay_order_id: rzOrder.id,
+        razorpay_order_id: rzOrder.id, payment_mode: demo ? 'Demo' : '',
         coupon_code: coupon?.code ?? '', coupon_discount: totals.couponDiscount,
         subtotal: totals.subtotal, shipping: totals.shipping, taxable: totals.taxable,
         cgst: local ? half : 0, sgst: local ? totals.gst - half : 0, igst: local ? 0 : totals.gst,
@@ -372,6 +390,7 @@ export default function storefront(db, ctx, route, readPhoto) {
       return id;
     });
 
+    if (demo) return { orderId, number, totals, demo: true };
     return {
       orderId, number, totals,
       checkout: payments.checkoutOptions({
@@ -410,6 +429,15 @@ export default function storefront(db, ctx, route, readPhoto) {
     const order = one('SELECT * FROM sf_orders WHERE id = ? AND customer_id = ?', Number(body.orderId) || 0, c.id);
     if (!order) throw new HttpError(404, 'Order not found');
     if (order.payment_status === 'paid') return { order };
+    if (order.payment_mode === 'Demo') {
+      if (!demoShop()) throw conflict('Trial orders are closed');
+      // No money moved: no invoice number, no coupon use, no stock change and no message.
+      ctx.tx(() => {
+        run(`UPDATE sf_orders SET payment_status='paid', status='confirmed', confirmed_at=? WHERE id=?`, stamp(), order.id);
+        run('DELETE FROM sf_cart WHERE customer_id=? AND product_id IN (SELECT product_id FROM sf_order_lines WHERE order_id=?)', c.id, order.id);
+      });
+      return { order: one('SELECT * FROM sf_orders WHERE id=?', order.id) };
+    }
     return { order: await markPaid(order, await payments.confirm(body, order.razorpay_order_id, order.total)) };
   });
 

@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#5A1322">
+  <meta name="theme-color" content="#1E1E22">
   <meta name="description" content="Hallmarked gold and diamond jewellery at today's rate, with the full price breakdown for every piece.">
-  <link rel="icon" href="/img/logo-mark.png">
+  <link rel="icon" href="/store/logo.svg">
   <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/store/fonts/instrument-serif.ttf" as="font" type="font/ttf" crossorigin>
-  <title>Jewellery store</title>
+  <link rel="preload" href="/store/fonts/playfair-display-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <title>Aurvella Jewels</title>
   <link rel="stylesheet" href="/store/style.css">
   <script type="module" src="/store/app.js"></script>
 </head>
@@ -18,11 +18,11 @@
   <header id="site-header">
     <div class="header-side">
       <button id="menu-btn" class="icon-btn with-label" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18M3 16h18"></path></svg><span>Menu</span></button>
-      <button id="search-btn" class="icon-btn with-label" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg><span>Search</span></button>
+      <a href="#/" class="brand"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="9.5"></circle><path d="M16 11.5 10.5 6 13 3h6l2.5 3zM10.5 6h11"></path></svg><span id="brand-name">Aurvella Jewels</span></a>
     </div>
-    <a href="#/" class="brand" id="brand-name">Jewellery</a>
     <div class="header-side header-end">
       <a href="#/rates" id="rate-ticker" class="rate-link" hidden></a>
+      <button id="search-btn" class="icon-btn with-label" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg><span>Search</span></button>
       <a href="#/wishlist" class="icon-btn hide-small" aria-label="Saved pieces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1z"></path></svg></a>
       <a href="#/account" class="icon-btn" aria-label="Your account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"></path></svg></a>
       <a href="#/cart" class="icon-btn" id="cart-link" aria-label="Cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l1 12.5H4zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5"></path></svg><span id="cart-count" hidden></span></a>
@@ -77,8 +77,9 @@
   <footer id="site-footer">
     <div class="footer-inner">
       <div>
-        <p class="footer-brand" id="footer-brand">Jewellery</p>
-        <p id="footer-address"></p>
+        <p class="footer-brand"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="9.5"></circle><path d="M16 11.5 10.5 6 13 3h6l2.5 3zM10.5 6h11"></path></svg><span id="footer-brand">Aurvella Jewels</span></p>
+        <p class="footer-line">Gold and diamond jewellery, priced from the day's rate with every part shown.</p>
+        <a class="btn light on-film" href="#/appointment">Book a visit</a>
       </div>
       <nav aria-label="Shop">
         <h2>Shop</h2>
@@ -86,14 +87,23 @@
         <a href="#/collections/diamond">Diamond</a>
         <a href="#/collections/bridal">Bridal</a>
         <a href="#/collections/temple">Temple</a>
+        <a href="#/collections/daily-wear">Daily wear</a>
       </nav>
       <nav aria-label="Help and services">
         <h2>Services</h2>
         <a href="#/rates">Today's rates</a>
         <a href="#/schemes">Gold savings scheme</a>
-        <a href="#/appointment">Book a visit or video call</a>
+        <a href="#/appointment">Video call</a>
         <a href="#/account">Your account</a>
       </nav>
+      <div>
+        <h2>Visit us</h2>
+        <p id="footer-address"></p>
+      </div>
+    </div>
+    <div class="footer-base">
+      <p>© <span id="footer-year"></span> <span id="footer-name"></span></p>
+      <button type="button" id="to-top" class="link">Back to top</button>
     </div>
   </footer>
 </body>

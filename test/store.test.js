@@ -221,3 +221,29 @@ test('only the store page may open the payment window', async (t) => {
   assert.match(await policy('/store/'), /script-src 'self' https:\/\/checkout\.razorpay\.com;/);
   assert.equal(await policy('/'), "default-src 'self'");
 });
+
+test('trial shopping places an order with no payment and touches no real records', async (t) => {
+  const { db, client, ok, fails } = await shop(t);
+  await fails(client()('/api/sf/demo/sign-in', {}), 404);
+
+  db.prepare("INSERT INTO settings (key, value) VALUES ('store_demo', '1')").run();
+  db.prepare("INSERT INTO rates (purity, paise_per_gram, source, created_at, created_by) VALUES ('22K', 1000000, 'sample', ?, 1)").run(new Date().toISOString());
+  const id = Number(db.prepare(`INSERT INTO sf_products (slug, name, metal, purity, gross_weight, net_weight, making_type, making_value, stone_value, active, created_at)
+    VALUES ('band', 'Band', 'gold', '22K', 30, 30, 'percent', 10, 0, 1, ?)`).run(new Date().toISOString()).lastInsertRowid);
+
+  const visitor = client();
+  await ok(visitor('/api/sf/cart', { productId: id }));
+  await ok(visitor('/api/sf/demo/sign-in', {}));
+  await ok(visitor('/api/sf/cart', { productId: id }));
+  const order = await ok(visitor('/api/sf/checkout/init', {
+    fulfillment: 'ship', ship_name: 'Trial', ship_phone: '9000000000', ship_line: '1 Road', ship_city: 'Kochi', ship_state: 'Kerala', pincode: '682001',
+  }));
+  assert.equal(order.demo, true);
+  const { order: placed } = await ok(visitor('/api/sf/checkout/confirm', { orderId: order.orderId }));
+  assert.equal(placed.status, 'confirmed');
+  assert.equal(placed.payment_mode, 'Demo');
+  assert.equal(placed.invoice_number ?? '', '');
+  assert.equal((await ok(visitor('/api/sf/cart'))).items.length, 0);
+  assert.equal((await ok(visitor('/api/sf/orders'))).orders.length, 1);
+  assert.equal((await ok(client()('/api/sf/me'))).customer, null);
+});

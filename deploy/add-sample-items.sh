@@ -71,5 +71,9 @@ for (const [slug, name, purity, weight, making, stones, collections, featured, d
   added++;
 }
 db.exec('COMMIT');
+// Trial shopping: visitors can place orders with no payment. It stops by itself once Razorpay keys are set.
+// To close it sooner: DELETE FROM settings WHERE key = 'store_demo'
+db.prepare("INSERT INTO settings (key, value) VALUES ('store_demo', '1') ON CONFLICT(key) DO UPDATE SET value = '1'").run();
+console.log('Trial shopping is on: orders can be placed without payment.');
 console.log(`Added ${added} pieces. ${pieces.length - added} were already there.`);
 JS
