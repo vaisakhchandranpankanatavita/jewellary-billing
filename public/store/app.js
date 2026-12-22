@@ -1,6 +1,12 @@
 const app = document.getElementById('app');
 const $ = (id) => document.getElementById(id);
 
+// The header picks up its frosted background only once the page has scrolled.
+{
+  const header = document.getElementById('site-header');
+  window.addEventListener('scroll', () => header?.classList.toggle('scrolled', window.scrollY > 8), { passive: true });
+}
+
 const state = { customer: null, cart: [], rates: [] };
 
 async function api(path, body) {
@@ -136,6 +142,16 @@ function rateBoard() {
 const point = (title, detail) => el('li', {}, el('span', {}, el('b', {}, title), detail));
 const step = (title, detail) => el('li', {}, el('b', {}, title), el('span', {}, detail));
 
+function heroSide() {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const video = el('video', {
+    className: 'hero-video', src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg',
+    muted: true, loop: true, playsInline: true, preload: 'auto', 'aria-hidden': 'true',
+    autoplay: !reduce,
+  });
+  return el('div', { className: 'hero-side' }, video, rateBoard());
+}
+
 async function renderHome() {
   app.replaceChildren();
   const [{ collections }, { products }] = await Promise.all([
@@ -151,9 +167,9 @@ async function renderHome() {
           el('h1', {}, "Today's gold rate.", el('span', {}, 'The whole price, shown.')),
           el('p', { className: 'hero-lede' }, 'BIS hallmarked gold and diamond jewellery. Every piece lists its metal, making, stones and GST before you buy.'),
           el('div', { className: 'hero-actions' },
-            el('a', { href: '#/collections/gold', className: 'btn btn-gold btn-lg' }, 'Shop gold jewellery'),
-            el('a', { href: '#/appointment', className: 'btn btn-outline-light btn-lg' }, 'Book a visit or video call'))),
-        rateBoard())),
+            el('a', { href: '#/collections/gold', className: 'btn btn-primary btn-lg' }, 'Shop gold jewellery'),
+            el('a', { href: '#/appointment', className: 'btn btn-secondary btn-lg' }, 'Book a visit or video call'))),
+        heroSide())),
     el('div', { className: 'trust-strip' },
       el('ul', {},
         point('BIS hallmarked', 'Purity marked on the piece'),
@@ -169,7 +185,9 @@ async function renderHome() {
       el('section', { className: 'home-section' },
         el('h2', { className: 'section-title' }, 'Shop by collection'),
         el('div', { className: 'collection-grid' },
-          ...collections.map((c) => el('a', { href: `#/collections/${c.slug}`, className: 'collection-card' }, c.name)))),
+          ...collections.map((c) => el('a', { href: `#/collections/${c.slug}`, className: 'collection-card' },
+            el('img', { src: `/store/img/collections/${c.slug}.svg`, alt: '', loading: 'lazy' }),
+            el('span', {}, c.name))))),
       el('section', { className: 'scheme-band' },
         el('div', {},
           el('h2', {}, 'Save for gold, month by month'),
@@ -232,8 +250,8 @@ async function renderProduct(productSlug) {
 
   const images = full.media.filter((m) => m.kind === 'image');
   const video = full.media.find((m) => m.kind === 'video');
-  const mainImg = el('img', { src: images[0]?.url ?? '', alt: full.name, loading: 'eager' });
-  const mainWrap = el('div', { className: images.length ? 'gallery-main' : 'gallery-main no-photo' }, mainImg);
+  const mainImg = el('img', { src: images[0]?.url ?? artFor(full), alt: full.name, loading: 'eager' });
+  const mainWrap = el('div', { className: 'gallery-main' }, mainImg);
 
   const thumbs = el('div', { className: 'gallery-thumbs' },
     ...images.map((m, i) => {
@@ -319,8 +337,19 @@ async function renderProduct(productSlug) {
     schemaProduct(full));
 }
 
+// Illustrations stand in until a photograph is added.
+function artFor(p) {
+  const n = (p.name || '').toLowerCase();
+  const kind = /ring/.test(n) ? 'ring'
+    : /necklace|haram|mala|choker/.test(n) ? 'necklace'
+    : /bangle|kada|bracelet/.test(n) ? 'bangle'
+    : /earring|stud|jhumka|jhumki/.test(n) ? 'earring'
+    : /chain/.test(n) ? 'chain' : 'pendant';
+  return `/store/img/products/${kind}.svg`;
+}
+
 function productCard(p) {
-  const img = p.media?.[0]?.url;
+  const img = p.media?.[0]?.url || artFor(p);
   const addBtn = el('button', { className: 'btn btn-primary btn-sm', onclick: async (e) => {
     e.preventDefault();
     addBtn.disabled = true;
@@ -331,9 +360,11 @@ function productCard(p) {
     setTimeout(() => { addBtn.textContent = 'Add to cart'; addBtn.disabled = false; }, 1500);
   } }, 'Add to cart');
 
+  const second = p.media?.[1]?.url;
   return el('div', { className: 'product-card' },
     el('a', { href: `#/product/${p.slug}`, className: 'product-card-img' },
-      img ? el('img', { src: img, alt: p.name, loading: 'lazy' }) : null),
+      el('img', { src: img, alt: p.name, loading: 'lazy' }),
+      second ? el('img', { src: second, alt: '', className: 'img-alt', loading: 'lazy' }) : null),
     el('div', { className: 'product-card-body' },
       el('a', { href: `#/product/${p.slug}`, className: 'product-card-name' }, p.name),
       el('p', { className: 'product-card-meta' }, `${p.purity} · ${Number(p.net_weight).toFixed(2)} g`),
