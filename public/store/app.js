@@ -40,9 +40,16 @@ const ICON = {
   pause: '<path d="M9 6v12M15 6v12"/>',
   play: '<path d="m9 6 9 6-9 6z"/>',
 };
+const ASSURANCE_ICONS = {
+  rupee: '<path d="M7 5h10M7 9h10M14.5 19 7 12.5h3.5a4 4 0 0 0 0-7.5"/>',
+  truck: '<path d="M3 6h11v10H3zM14 9h4l3 3.5V16h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+  video: '<path d="M3 6.5h12v11H3zM15 10.5l6-3.5v10l-6-3.5"/>',
+  saving: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+};
 const icon = (name) => {
+  const shape = ICON[name] ?? ASSURANCE_ICONS[name];
   const box = document.createElement('template');
-  box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+  box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
   return box.content.firstChild;
 };
 
@@ -99,10 +106,6 @@ const isPhone = (v) => (/^\+?\d{10,13}$/.test(v.replace(/\s/g, '')) ? '' : 'Ente
 const isPincode = (v) => (/^\d{6}$/.test(v) ? '' : 'Enter a 6-digit pincode');
 
 // ---- Shell ----
-
-const header = $('site-header');
-const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 40);
-window.addEventListener('scroll', onScroll, { passive: true });
 
 for (const dialog of [$('menu'), $('search')]) {
   dialog.addEventListener('click', (e) => {
@@ -176,15 +179,12 @@ async function route() {
   const [section, sub] = hash.slice(1).split('?')[0].split('/').filter(Boolean);
   const [title, render] = PAGES[section] ?? [null, renderHome];
   setTitle(title);
-  document.body.classList.toggle('home-top', render === renderHome);
-  onScroll();
   document.querySelectorAll('#main-nav a').forEach((a) => {
     if (a.getAttribute('href') === hash) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   try {
     await render(sub);
   } catch {
-    document.body.classList.remove('home-top');
     page(empty('This page did not load', 'Check your connection, then try again.', button('Try again', route)));
   }
 }
@@ -249,30 +249,36 @@ function ledger(p) {
 
 // ---- Home ----
 
+const photo = (src, alt = '', eager) => el('img', { src: `/store/media/${src}.jpg`, alt, loading: eager ? undefined : 'lazy' });
+
+// A picture with a heading and a way in. The text sits on a dark fade so it reads on any photo.
+const banner = (className, href, src, title, text, action, eager) => el('a', { href, className: `banner ${className}` },
+  photo(src, '', eager),
+  el('div', {}, el('h2', {}, title), text && el('p', {}, text), el('span', { className: 'banner-cta' }, action)));
+
 function hero() {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const film = el('video', {
     src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg', muted: true, loop: true, playsInline: true, autoplay: !still, 'aria-hidden': 'true',
   });
-  const toggle = el('button', { type: 'button', className: 'film-toggle on-film', onclick: () => { if (film.paused) film.play(); else film.pause(); } });
+  const toggle = el('button', { type: 'button', className: 'film-toggle', onclick: () => { if (film.paused) film.play(); else film.pause(); } });
   const sync = () => { toggle.replaceChildren(icon(film.paused ? 'play' : 'pause')); toggle.setAttribute('aria-label', film.paused ? 'Play film' : 'Pause film'); };
   film.addEventListener('play', sync);
   film.addEventListener('pause', sync);
   sync();
-  return el('section', { className: 'hero' }, film,
-    el('div', { className: 'hero-copy' },
-      el('h1', {}, "Gold at today's rate"),
-      el('div', { className: 'hero-row' },
-        el('p', {}, 'Hallmarked gold and diamond jewellery, with the metal, making, stones and GST shown for every piece.'),
+  return el('section', { className: 'hero' },
+    el('div', { className: 'hero-main' }, film,
+      el('div', { className: 'hero-copy' },
+        el('h1', {}, "Gold at today's rate"),
+        el('p', {}, 'Gold and diamond jewellery, with the metal, making, stones and GST shown for every piece.'),
         el('div', { className: 'hero-actions' },
           el('a', { href: '#/collections/gold', className: 'btn light on-film' }, 'Shop gold'),
-          el('a', { href: '#/appointment', className: 'link on-film' }, 'Book a visit or video call'),
-          toggle))));
+          el('a', { href: '#/collections/diamond', className: 'btn ghost on-film' }, 'Shop diamonds'))),
+      toggle),
+    banner('hero-side', '#/collections/bridal', 'products/emerald-drops-styled', 'The bridal edit', null, 'Shop bridal', true),
+    banner('hero-side', '#/collections/daily-wear', 'products/pearl-hoops-styled', 'Everyday gold', null, 'Shop daily wear', true));
 }
 
-const plate = (slug, photo, alt, name, line) => el('a', { href: `#/collections/${slug}`, className: 'plate' },
-  el('div', { className: 'plate-img' }, el('img', { src: `/store/media/${photo}.jpg`, alt, loading: 'lazy' })),
-  el('b', {}, name), el('span', {}, line));
 
 function shelf(products) {
   const grid = el('div', { className: 'product-grid' });
@@ -303,27 +309,26 @@ function ledgerBand(products) {
 // What the shop does for every order. Each line is true of the site as it works today.
 function assurances() {
   const items = [
-    ['Price shown in full', 'Metal, making, stones and GST on every piece', '#/rates'],
-    ['Free insured delivery', 'On orders over ₹10,000 before GST', '#/collections/gold'],
-    ['Video call or visit', 'See a piece before you decide', '#/appointment'],
-    ['Monthly savings', 'From ₹500 a month, up to 11 months', '#/schemes'],
+    ['rupee', 'Price shown in full', 'Metal, making, stones and GST', '#/rates'],
+    ['truck', 'Free insured delivery', 'Over ₹10,000 before GST', '#/collections/gold'],
+    ['video', 'Video call or visit', 'See it before you decide', '#/appointment'],
+    ['saving', 'Monthly savings', 'From ₹500, up to 11 months', '#/schemes'],
   ];
-  return el('ul', { className: 'assurances' }, ...items.map(([title, text, href]) =>
-    el('li', {}, el('a', { href }, el('b', {}, title), el('span', {}, text)))));
+  return el('ul', { className: 'assurances' }, ...items.map(([glyph, title, text, href]) =>
+    el('li', {}, el('a', { href }, icon(glyph), el('span', {}, el('b', {}, title), text)))));
 }
 
+const TILES = {
+  gold: 'bangles', diamond: 'products/solitaire-ring-styled', bridal: 'products/emerald-drops-styled',
+  'daily-wear': 'rings', kids: 'products/pearl-hoops-styled', temple: 'products/bangle-set', men: 'products/eternity-band',
+};
 function categories(collections) {
   const filled = collections.filter((c) => c.pieces.length);
   if (!filled.length) return null;
-  const used = new Set(); // a different photo for each, where there is one to spare
   return el('section', { className: 'section tight' }, el('h2', {}, 'Shop by collection'),
-    el('ul', { className: 'categories' }, ...filled.map((c) => {
-      const piece = c.pieces.find((p) => !used.has(p.id)) ?? c.pieces[0];
-      used.add(piece.id);
-      return el('li', {}, el('a', { href: `#/collections/${c.slug}` },
-        el('img', { src: imageFor(piece), alt: '', loading: 'lazy' }),
-        el('b', {}, c.name), el('span', {}, `${c.pieces.length} ${c.pieces.length === 1 ? 'piece' : 'pieces'}`)));
-    })));
+    el('ul', { className: 'categories' }, ...filled.map((c) => el('li', {}, el('a', { href: `#/collections/${c.slug}` },
+      photo(TILES[c.slug] ?? 'pendant'),
+      el('span', {}, el('b', {}, c.name), `${c.pieces.length} ${c.pieces.length === 1 ? 'piece' : 'pieces'}`))))));
 }
 
 // A row that scrolls sideways by touch, trackpad, keyboard or the two buttons.
@@ -383,24 +388,15 @@ async function renderHome() {
     assurances(),
     categories(withPieces),
     products.length ? shelf(products) : null,
+    el('div', { className: 'duo' },
+      banner('', '#/collections/diamond', 'products/diamond-pendant-styled', 'Diamonds, set in gold', 'Rings, pendants and drops.', 'Shop diamonds'),
+      banner('', '#/collections/gold', 'products/bangle-set', 'Bangles to stack', '22K and 18K gold.', 'Shop gold')),
     budget(products),
-    el('section', { className: 'section' },
-      el('div', { className: 'spread' },
-        el('h2', {}, 'Made to be worn, not kept in a locker'),
-        plate('diamond', 'pendant', 'Pear-cut diamond pendant on a fine gold chain', 'Diamond', 'Certified stones, set in gold'),
-        plate('daily-wear', 'rings', 'Slim gold rings and a bracelet on a hand in water', 'Daily wear', 'Light pieces for every day'),
-        plate('gold', 'bangles', 'Stack of plain, twisted and patterned gold bangles on silk', 'Gold', '22K and 18K, hallmarked'))),
     rateStrip(),
     ledgerBand(products),
-    el('section', { className: 'section' }, el('div', { className: 'service' },
-      el('img', { src: '/store/media/dusk.jpg', alt: 'Woman wearing a gold ring, bracelet and pendant at dusk', loading: 'lazy' }),
-      el('div', { className: 'service-list' },
-        el('div', {}, el('h2', {}, 'Try it on first'),
-          el('p', {}, 'Come to the showroom, or let us show you pieces on a video call. Pick a time that suits you.'),
-          link('#/appointment', 'Book a visit or video call')),
-        el('div', {}, el('h2', {}, 'Save a little each month'),
-          el('p', {}, 'Put aside from ₹500 a month for up to 11 months towards your next piece.'),
-          link('#/schemes', 'Start a savings scheme'))))),
+    el('div', { className: 'duo' },
+      banner('', '#/appointment', 'dusk', 'Try it on first', 'At the showroom, or on a video call.', 'Book a visit'),
+      banner('', '#/schemes', 'ear-cuff', 'Save a little each month', 'From ₹500 a month, for up to 11 months.', 'Start saving')),
   ].filter(Boolean));
 }
 
