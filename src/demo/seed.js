@@ -97,3 +97,54 @@ export async function seedDemo(base, clock) {
   await call('/api/vouchers', { kind: 'expense', account: '5500', amount: 18000, mode: 'Bank transfer', memo: 'Showroom rent' });
   await call('/api/logout', {});
 }
+
+// Sample pieces for the online store. Does nothing once the store has products.
+export async function seedStorefront(base) {
+  let cookie = '';
+  async function call(path, body) {
+    const response = await fetch(base + path, body === undefined ? { headers: { cookie } } : {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+    const data = await response.json();
+    if (!response.ok) throw new Error(`Demo store data failed at ${path}: ${data.error}`);
+    return data;
+  }
+  const [admin] = DEMO_LOGINS;
+  await call('/api/login', { username: admin.username, password: admin.password });
+
+  if (!(await call('/api/sf/admin/products')).products.length) {
+    const { collections } = await call('/api/sf/admin/collections');
+    const idOf = (slug) => collections.find((c) => c.slug === slug).id;
+    // slug, name, purity, grams, making %, stones in rupees, collections, featured
+    const pieces = [
+      ['lakshmi-haram', 'Lakshmi haram', '22K', 32.5, 14, 0, ['gold', 'temple', 'bridal'], true],
+      ['temple-jimikki', 'Temple jimikki', '22K', 8.2, 13, 1800, ['gold', 'temple'], true],
+      ['kasu-mala', 'Kasu mala', '22K', 24, 12, 0, ['gold', 'bridal'], true],
+      ['nagapadam-necklace', 'Nagapadam necklace', '22K', 18.6, 15, 0, ['gold', 'temple', 'bridal'], true],
+      ['everyday-band', 'Everyday band', '22K', 3.1, 9, 0, ['gold', 'daily-wear'], true],
+      ['leaf-studs', 'Leaf studs', '18K', 2.4, 12, 0, ['gold', 'daily-wear'], true],
+      ['solitaire-ring', 'Solitaire ring', '18K', 3.6, 14, 42000, ['diamond'], true],
+      ['diamond-pendant', 'Diamond drop pendant', '18K', 2.9, 14, 28000, ['diamond', 'daily-wear'], true],
+      ['rope-chain', 'Rope chain', '22K', 16.2, 8, 0, ['gold', 'men'], false],
+      ['kada-bangle', 'Plain kada', '22K', 21, 9, 0, ['gold', 'men'], false],
+      ['kids-bangle-pair', 'Kids bangle pair', '22K', 6.4, 10, 0, ['gold', 'kids'], false],
+      ['kids-studs', 'Kids star studs', '18K', 1.2, 12, 0, ['kids'], false],
+    ];
+    for (const [slug, name, purity, weight, making, stones, slugs, featured] of pieces) {
+      const diamond = slugs.includes('diamond');
+      await call('/api/sf/admin/products', {
+        slug, name, purity, metal: diamond ? 'diamond' : 'gold', netWeight: weight, grossWeight: weight,
+        makingType: 'percent', makingValue: making, stoneValue: stones,
+        diamondCarat: diamond ? 0.3 : 0, diamondColour: diamond ? 'F' : '', diamondClarity: diamond ? 'VS1' : '',
+        shortDesc: 'Sample piece for demonstration only.', bisHallmark: true, active: true, featured,
+        collectionIds: slugs.map(idOf),
+      });
+    }
+  }
+  // Sample delivery areas so checkout can be tried.
+  for (const pincode of ['680001', '682001', '695001']) {
+    await call('/api/sf/admin/pincodes', { pincode, serviceable: true, courier: 'Sample courier' });
+  }
+  await call('/api/logout', {});
+}

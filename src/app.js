@@ -13,9 +13,11 @@ import sales from './modules/sales.js';
 import services from './modules/services.js';
 import office from './modules/office.js';
 import reports from './modules/reports.js';
+import { SCHEMA as SF_SCHEMA } from './storefront/db.js';
+import storefront from './storefront/routes.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
 
 // Only files found in public/ at start-up can ever be served.
 function staticFiles() {
@@ -26,6 +28,8 @@ function staticFiles() {
     files.set(`/${relative(PUBLIC, path).replaceAll('\\', '/')}`, path);
   }
   files.set('/', join(PUBLIC, 'index.html'));
+  files.set('/store', join(PUBLIC, 'store/index.html'));
+  files.set('/store/', join(PUBLIC, 'store/index.html'));
   return files;
 }
 
@@ -54,6 +58,7 @@ function sendJson(res, status, data) {
 export function createApp(db, {
   getSpot = fetchSpotInr, now = () => new Date(), demoLogins = null, secureCookies = false,
 } = {}) {
+  db.exec(SF_SCHEMA);
   const ctx = createContext(db, now);
   ctx.getSpot = getSpot;
   ctx.demoLogins = demoLogins;
@@ -64,6 +69,7 @@ export function createApp(db, {
     routes.push({ method, pattern: new RegExp(`^${path.replaceAll(':id', '(\\d+)')}$`), access, handler });
   admin(ctx, route, sessions, secureCookies);
   for (const register of [catalog, sales, services, office, reports]) register(ctx, route);
+  storefront(db, ctx, route);
   const files = staticFiles();
 
   return createServer(async (req, res) => {
@@ -89,7 +95,7 @@ export function createApp(db, {
       if (found.access === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Admin login required');
 
       const body = req.method === 'POST' ? await readBody(req) : {};
-      const result = await found.handler({ body, user, token, res, query: url.searchParams, params: match.slice(1) });
+      const result = await found.handler({ body, user, token, req, res, query: url.searchParams, params: match.slice(1) });
       // Permanent record of who changed what. Request bodies are not stored.
       if (req.method === 'POST' && user && url.pathname !== '/api/quote') {
         ctx.insert('activity', { at: ctx.stamp(), user: user.username, action: url.pathname.replace('/api/', '') });

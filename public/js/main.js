@@ -23,17 +23,33 @@ const MENU = [
 export async function refreshRates() {
   const { rates: list } = await api('/api/rates');
   const bar = $('ratebar');
-  const byPurity = Object.fromEntries(list.map((r) => [r.purity, r]));
-  const cell = (p, primary) => el('div', { className: primary ? 'rate primary' : 'rate' },
-    el('span', {}, primary ? `${p} per g` : purityLabel(p)), el('b', {}, rupees(byPurity[p].paise_per_gram)));
-  const primary = ['24K', '22K'].filter((p) => byPurity[p]).map((p) => cell(p, true));
-  const others = PURITIES.filter((p) => byPurity[p] && !['24K', '22K'].includes(p)).map((p) => cell(p, false));
-  const latest = list.map((r) => r.created_at).sort().at(-1);
-  bar.replaceChildren($('menu'), ...(list.length
-    ? [...primary, ...(others.length ? [el('i', { className: 'rate-sep' }), ...others] : [])]
-    : [el('div', { className: 'rate' }, el('span', {}, 'Metal rates'),
-      el('a', { href: '#rates' }, isAdmin() ? 'Set today’s rates' : 'Ask an admin to set rates'))]),
-  ...(latest ? [el('span', { className: 'when' }, `Saved ${when(latest)}`)] : []));
+
+  // LEFT: today's date in long readable format
+  const dateEl = el('span', { className: 'ratebar-date' },
+    new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()));
+
+  // RIGHT: rates strip
+  let ratesEl;
+  if (list.length) {
+    const chips = PURITIES.filter((p) => list.find((r) => r.purity === p))
+      .map((p) => {
+        const r = list.find((x) => x.purity === p);
+        return el('span', { className: 'rate-chip' }, el('b', {}, purityLabel(p)), ` \u00A0${rupees(r.paise_per_gram)}/g`);
+      });
+    const latest = list.map((r) => r.created_at).sort().at(-1);
+    const whenEl = latest ? el('span', { className: 'rate-when' }, `Saved ${when(latest)}`) : null;
+    const editLink = el('a', { href: '#rates', className: 'rate-edit-link' }, icon('settings'), el('span', {}, 'Edit'));
+    ratesEl = el('div', { className: 'ratebar-rates' }, ...chips, ...(whenEl ? [whenEl] : []), editLink);
+  } else {
+    const unsetPill = el('div', { className: 'rates-unset' },
+      el('span', { className: 'rates-unset-dot' }),
+      el('span', { className: 'rates-unset-text' }, "Today\u2019s metal rates not set"),
+      el('a', { href: '#rates', className: 'rates-cta' }, isAdmin() ? 'Set rates \u2192' : 'Ask admin'));
+    ratesEl = el('div', { className: 'ratebar-rates' }, unsetPill);
+  }
+
+  // $('menu') must remain the first child of #ratebar
+  bar.replaceChildren($('menu'), dateEl, ratesEl);
 }
 
 const allowed = () => MENU.flatMap(([, items]) => items).filter(([, , , adminOnly]) => !adminOnly || isAdmin());
@@ -93,6 +109,8 @@ async function boot() {
   $('shopname').textContent = shop.shop_name || 'Jewellery Billing';
   $('who').replaceChildren(el('b', {}, state.user.username), el('small', {}, state.user.role));
   $('avatar').textContent = state.user.username.slice(0, 1);
+
+  // Build nav with visible group headings
   $('nav').replaceChildren(...MENU.flatMap(([group, items]) => [el('h2', {}, group),
     ...items.filter(([, , , adminOnly]) => !adminOnly || isAdmin())
       .map(([key, label]) => el('a', {
@@ -102,7 +120,15 @@ async function boot() {
           if (window.location.hash === `#${key}`) { event.preventDefault(); guard(render)(); }
         },
       }, icon(key), el('span', {}, label)))]));
+
   $('find').replaceChildren(icon('search'), el('span', {}, 'Search'), el('kbd', {}, 'Ctrl K'));
+
+  // Logout: icon-only with tooltip
+  const logoutBtn = $('logout');
+  logoutBtn.title = 'Sign out';
+  logoutBtn.setAttribute('aria-label', 'Sign out');
+  logoutBtn.replaceChildren(icon('logout'));
+
   await refreshRates();
   await render();
 }

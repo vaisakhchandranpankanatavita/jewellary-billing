@@ -3,6 +3,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const PATHS = {
   home: 'M4 11l8-7 8 7M6 10v10h12V10',
   bill: 'M12 5v14M5 12h14',
+  plus: 'M12 5v14M5 12h14',
   bills: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   estimates: 'M6 3h9l4 4v14H6zM15 3v4h4M9 13h6M9 17h4',
   customers: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21c1-4 4-6 8-6s7 2 8 6',
@@ -20,6 +21,9 @@ const PATHS = {
   reports: 'M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',
   search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5',
+  logout: 'M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9',
+  'arrow-right': 'M5 12h14M12 5l7 7-7 7',
+  package: 'M16.5 9.4l-9-5.19M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16zM3.27 6.96L12 12.01l8.73-5.05M12 22.08V12',
 };
 
 export function icon(name) {

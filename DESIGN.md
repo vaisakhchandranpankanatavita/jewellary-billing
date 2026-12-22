@@ -1,8 +1,11 @@
 # Design system
 
-A soft frosted sidebar beside a white working panel, black actions, boxed fields with bold labels and grey help text.
-The look follows a clean "plan and billing" form: calm, rounded, mostly grey and white, edge to edge with no outer margin.
-Everything lives in `public/styles.css`; shared components are built by `public/js/ui.js`.
+**Platinum.** A cool porcelain canvas, one rounded white work sheet, midnight ink, and gold used only as a point of light
+(dots, the current bar, focus, the currency mark). The single expressive element is the large serif figure
+(Instrument Serif) for sales, totals and key numbers; everything else is Hanken Grotesk in sentence case.
+Fonts are self-hosted in `public/fonts`. Everything lives in `public/styles.css`; shared components are built by `public/js/ui.js`.
+
+> The tables below predate the Platinum redesign; `:root` in `public/styles.css` is the source of truth for tokens.
 
 ## Principles
 

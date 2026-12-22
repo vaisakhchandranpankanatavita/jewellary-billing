@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#082219">
+  <link rel="preload" href="/store/fonts/gloock.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/store/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <title>Jewellery Store</title>
+  <link rel="stylesheet" href="/store/style.css">
+  <script type="module" src="/store/app.js" defer></script>
+</head>
+<body>
+  <header id="site-header">
+    <a href="/store/" class="brand" id="brand-name"><span class="brand-mark" aria-hidden="true"></span><span>Jewellery</span></a>
+    <nav id="main-nav">
+      <a href="/store/#/collections/gold">Gold</a>
+      <a href="/store/#/collections/diamond">Diamond</a>
+      <a href="/store/#/collections/bridal">Bridal</a>
+      <a href="/store/#/collections/temple">Temple</a>
+      <a href="/store/#/collections/daily-wear">Daily Wear</a>
+      <a href="/store/#/collections/men">Men</a>
+      <a href="/store/#/collections/kids">Kids</a>
+    </nav>
+    <div class="header-actions">
+      <a href="/store/#/rates" id="rate-ticker" class="rate-link" aria-label="Today's gold rate"></a>
+      <button id="search-btn" aria-label="Search" class="icon-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg></button>
+      <a href="/store/#/wishlist" class="icon-btn" aria-label="Wishlist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"></path></svg></a>
+      <a href="/store/#/cart" class="icon-btn cart-link" aria-label="Cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h2l2.4 11.2a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 2-1.6L21 7H6"></path><circle cx="9" cy="20" r="1"></circle><circle cx="18" cy="20" r="1"></circle></svg><span id="cart-count" hidden></span></a>
+      <a href="/store/#/account" class="icon-btn" aria-label="Account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></a>
+    </div>
+  </header>
+  <div id="search-bar" hidden>
+    <input id="search-input" type="search" placeholder="Search jewellery…" autocomplete="off" autofocus>
+    <button id="search-close" aria-label="Close">&#10005;</button>
+    <div id="search-results"></div>
+  </div>
+  <main id="app"></main>
+  <footer id="site-footer">
+    <div class="footer-inner">
+      <div class="footer-top">
+        <div>
+          <p class="footer-brand" id="footer-brand"></p>
+          <p class="footer-tagline">Fine jewellery, live priced.</p>
+        </div>
+        <div class="footer-links-col">
+          <h4>Shop</h4>
+          <a href="#/collections/gold">Gold</a>
+          <a href="#/collections/diamond">Diamond</a>
+          <a href="#/collections/bridal">Bridal</a>
+          <a href="#/rates">Today's rates</a>
+        </div>
+        <div class="footer-links-col">
+          <h4>Services</h4>
+          <a href="#/schemes">Gold savings scheme</a>
+          <a href="#/appointment">Book appointment</a>
+          <a href="#/account">My account</a>
+        </div>
+      </div>
+      <p class="footer-bottom" id="footer-address"></p>
+    </div>
+  </footer>
+</body>
+</html>

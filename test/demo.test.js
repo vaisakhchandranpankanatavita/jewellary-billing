@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
-import { DEMO_LOGINS, seedDemo } from '../src/demo/seed.js';
+import { DEMO_LOGINS, seedDemo, seedStorefront } from '../src/demo/seed.js';
 
 async function start(options) {
   const db = openDb(':memory:');
@@ -18,6 +18,11 @@ test('demo data loads, both logins work and the books balance', async (t) => {
   });
   t.after(() => server.close());
   await seedDemo(base, clock);
+  await seedStorefront(base);
+  await seedStorefront(base); // a restart must not add the pieces twice
+  const store = await (await fetch(`${base}/api/sf/products`)).json();
+  assert.equal(store.products.length, 12);
+  assert.ok(store.products.every((p) => p.pricing.total_price > 0));
   for (const { username, password, role } of DEMO_LOGINS) {
     const response = await fetch(`${base}/api/login`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }),

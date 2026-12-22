@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { openDb } from '../db.js';
 import { createApp } from '../app.js';
-import { DEMO_LOGINS, seedDemo } from './seed.js';
+import { DEMO_LOGINS, seedDemo, seedStorefront } from './seed.js';
 
 // Fixed on purpose: the demo never opens your shop database and never listens on the network.
 const dbFile = fileURLToPath(new URL('../../data/demo.db', import.meta.url));
@@ -33,5 +33,7 @@ server.listen(port, host, async () => {
       process.exit(1);
     }
   }
+  // Also fills demo databases created before the store existed.
+  await seedStorefront(`http://127.0.0.1:${port}`).catch((error) => console.error(error.message));
   console.log(`Demo running at http://${host}:${port}`);
 });
