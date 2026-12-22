@@ -4,8 +4,19 @@ const $ = (id) => document.getElementById(id);
 // The header picks up its frosted background only once the page has scrolled.
 {
   const header = document.getElementById('site-header');
-  window.addEventListener('scroll', () => header?.classList.toggle('scrolled', window.scrollY > 8), { passive: true });
+  window.addEventListener('scroll', () => header?.classList.toggle('scrolled', window.scrollY > 40), { passive: true });
 }
+
+// The collections menu slides in from the left at every screen size.
+function setMenu(open) {
+  document.body.classList.toggle('menu-open', open);
+  document.getElementById('menu-btn').setAttribute('aria-expanded', String(open));
+}
+document.getElementById('menu-btn').addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#menu-btn') && (e.target.closest('#main-nav a') || !e.target.closest('#main-nav'))) setMenu(false);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
 
 const state = { customer: null, cart: [], rates: [] };
 
@@ -116,6 +127,8 @@ function route() {
   const parts = hash.split('/').filter(Boolean);
   const [section, sub] = parts;
   setNavActive();
+  // Only the home page has a photograph for the header to sit on.
+  document.body.classList.toggle('home', !['collections', 'product', 'rates', 'cart', 'checkout', 'wishlist', 'account', 'schemes', 'appointment'].includes(section));
   if (!section || section === '') return renderHome();
   if (section === 'collections' && sub) return renderCollection(sub);
   if (section === 'product' && sub) return renderProduct(sub);
@@ -142,65 +155,94 @@ function rateBoard() {
 const point = (title, detail) => el('li', {}, el('span', {}, el('b', {}, title), detail));
 const step = (title, detail) => el('li', {}, el('b', {}, title), el('span', {}, detail));
 
-function heroSide() {
+// Line drawings for the collection row.
+const ICONS = {
+  gold: '<circle cx="24" cy="24" r="15"/><circle cx="24" cy="24" r="10.5"/>',
+  diamond: '<path d="M14 11h20l8 10-18 18L6 21zM6 21h36M19 11l-3 10 8 18 8-18-3-10"/>',
+  bridal: '<path d="M8 9c0 16 7 24 16 24s16-8 16-24M13 9c0 11 5 17 11 17s11-6 11-17"/><path d="m24 33 4 5-4 5-4-5z"/>',
+  temple: '<circle cx="24" cy="10" r="4"/><path d="M24 14v5M13 34c0-9 5-15 11-15s11 6 11 15zM11 34h26M16 39h0M24 40h0M32 39h0"/>',
+  'daily-wear': '<circle cx="24" cy="30" r="12"/><path d="m24 18-6-7 3-4h6l3 4z"/>',
+  men: '<rect x="7" y="18" width="20" height="12" rx="6"/><rect x="21" y="18" width="20" height="12" rx="6"/>',
+  kids: '<circle cx="24" cy="24" r="4"/><circle cx="24" cy="14" r="5"/><circle cx="33" cy="21" r="5"/><circle cx="30" cy="32" r="5"/><circle cx="18" cy="32" r="5"/><circle cx="15" cy="21" r="5"/>',
+};
+const icon = (slug) => el('span', { className: 'category-icon', innerHTML: `<svg viewBox="0 0 48 48" aria-hidden="true">${ICONS[slug] ?? ICONS.gold}</svg>` });
+
+function hero() {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const video = el('video', {
-    className: 'hero-video', src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg',
-    muted: true, loop: true, playsInline: true, preload: 'auto', 'aria-hidden': 'true',
-    autoplay: !reduce,
-  });
-  return el('div', { className: 'hero-side' }, video, rateBoard());
+  return el('section', { className: 'hero' },
+    el('video', {
+      className: 'hero-video', src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg',
+      muted: true, loop: true, playsInline: true, preload: 'auto', 'aria-hidden': 'true', autoplay: !reduce,
+    }),
+    el('div', { className: 'hero-inner' },
+      el('h1', {}, "Today's gold rate. The whole price, shown."),
+      el('p', { className: 'hero-lede' }, 'BIS hallmarked gold and diamond jewellery, with metal, making, stones and GST listed for every piece.'),
+      el('a', { href: '#/collections/gold', className: 'btn btn-accent btn-lg' }, 'Shop now')));
+}
+
+const tile = (slug, name, line) => el('a', { href: `#/collections/${slug}`, className: 'tile' },
+  el('img', { src: `/store/img/collections/${slug}.svg`, alt: '', loading: 'lazy' }),
+  el('span', { className: 'tile-text' }, el('b', {}, name), el('span', {}, line), el('u', {}, 'Shop now')));
+
+// Featured and newest pieces share one grid, switched by two tabs.
+function productTabs(featured, latest) {
+  const grid = el('div', { className: 'product-grid' });
+  const sets = [['New arrivals', latest], ['Featured', featured]].filter(([, list]) => list.length);
+  if (!sets.length) return null;
+  const tabs = sets.map(([label, list]) => el('button', { type: 'button', className: 'tab', onclick: (e) => show(e.currentTarget, list) }, label));
+  function show(tab, list) {
+    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
+    grid.replaceChildren(...list.slice(0, 8).map(productCard));
+  }
+  show(tabs[0], sets[0][1]);
+  return el('section', { className: 'page home-section' },
+    el('h2', { className: 'section-title' }, 'Our jewellery'),
+    el('div', { className: 'tabs' }, ...tabs),
+    grid);
 }
 
 async function renderHome() {
   app.replaceChildren();
   const [{ collections }, { products }] = await Promise.all([
     api('/api/sf/collections'),
-    api('/api/sf/products?featured=1').catch(() => ({ products: [] })),
+    api('/api/sf/products').catch(() => ({ products: [] })),
   ]);
+  const latest = [...products].sort((a, b) => b.id - a.id);
 
-  app.replaceChildren(
-    el('section', { className: 'hero' },
-      el('div', { className: 'hero-inner' },
+  app.replaceChildren(...[
+    hero(),
+    el('div', { className: 'tiles' },
+      tile('bridal', 'Bridal', 'For the wedding day'),
+      tile('temple', 'Temple', 'Traditional designs'),
+      tile('daily-wear', 'Daily Wear', 'Light and everyday')),
+    el('section', { className: 'categories' },
+      el('h2', { className: 'section-title' }, 'Shop by collection'),
+      el('div', { className: 'category-row' },
+        ...collections.map((c) => el('a', { href: `#/collections/${c.slug}`, className: 'category' }, icon(c.slug), c.name)))),
+    productTabs(products.filter((p) => p.featured), latest),
+    el('section', { className: 'price-band' },
+      el('div', { className: 'price-band-inner' },
         el('div', {},
           el('p', { className: 'hero-kicker', lang: 'ml' }, 'ഇന്നത്തെ വില'),
-          el('h1', {}, "Today's gold rate.", el('span', {}, 'The whole price, shown.')),
-          el('p', { className: 'hero-lede' }, 'BIS hallmarked gold and diamond jewellery. Every piece lists its metal, making, stones and GST before you buy.'),
-          el('div', { className: 'hero-actions' },
-            el('a', { href: '#/collections/gold', className: 'btn btn-primary btn-lg' }, 'Shop gold jewellery'),
-            el('a', { href: '#/appointment', className: 'btn btn-secondary btn-lg' }, 'Book a visit or video call'))),
-        heroSide())),
-    el('div', { className: 'trust-strip' },
-      el('ul', {},
-        point('BIS hallmarked', 'Purity marked on the piece'),
-        point('Itemised price', 'No single lump sum'),
-        point('Free delivery over ₹10,000', 'Before GST. Insured courier, or pick up'),
-        point('See it first', 'Showroom visit or video call'))),
-    el('div', { className: 'page' },
-      products.length ? el('section', { className: 'home-section' },
-        el('div', { className: 'section-head' },
-          el('h2', { className: 'section-title' }, 'Featured pieces'),
-          el('a', { href: '#/collections/gold' }, 'Shop all gold →')),
-        el('div', { className: 'product-grid' }, ...products.slice(0, 8).map(productCard))) : null,
-      el('section', { className: 'home-section' },
-        el('h2', { className: 'section-title' }, 'Shop by collection'),
-        el('div', { className: 'collection-grid' },
-          ...collections.map((c) => el('a', { href: `#/collections/${c.slug}`, className: 'collection-card' },
-            el('img', { src: `/store/img/collections/${c.slug}.svg`, alt: '', loading: 'lazy' }),
-            el('span', {}, c.name))))),
-      el('section', { className: 'scheme-band' },
+          el('h2', { className: 'section-title' }, 'How your price is built'),
+          el('ol', { className: 'price-steps' },
+            step('Metal', "Net weight at today's rate"),
+            step('Making', 'Listed for each piece'),
+            step('Stones', 'Only where the piece has them'),
+            step('GST', '3%, included in the price you see'))),
+        rateBoard())),
+    el('section', { className: 'page' },
+      el('div', { className: 'scheme-band' },
         el('div', {},
           el('h2', {}, 'Save for gold, month by month'),
           el('p', {}, 'Choose a monthly amount from ₹500, for up to 11 months, and pay online.')),
-        el('a', { href: '#/schemes', className: 'btn btn-gold btn-lg' }, 'Start a savings scheme')),
-      el('section', {},
-        el('h2', { className: 'section-title' }, 'How your price is built'),
-        el('ol', { className: 'price-steps' },
-          step('Metal', "Net weight at today's rate"),
-          step('Making', 'Listed for each piece'),
-          step('Stones', 'Only where the piece has them'),
-          step('GST', '3%, included in the price you see')))),
-  );
+        el('a', { href: '#/schemes', className: 'btn btn-gold btn-lg' }, 'Start a savings scheme'))),
+    el('div', { className: 'trust-strip' },
+      el('ul', {},
+        point('Free delivery over ₹10,000', 'Before GST. Insured courier, or pick up'),
+        point('BIS hallmarked', 'Purity marked on the piece'),
+        point('See it first', 'Showroom visit or video call'))),
+  ].filter(Boolean));
 }
 
 async function renderCollection(collSlug) {
