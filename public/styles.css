@@ -455,12 +455,50 @@ button.jump { display: none; }
 .jewel-label svg { width: 100%; height: 10mm; display: block; margin: 1mm 0; }
 
 /* ---- sign in: one quiet sheet on the canvas ---- */
-.auth { min-height: 100vh; display: grid; place-items: center; padding: var(--s5); background: var(--canvas); }
-.auth form { width: min(24rem, 100%); display: grid; gap: var(--s4); background: var(--paper); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 1px 2px rgba(16, 19, 25, 0.04), 0 24px 48px -12px rgba(16, 19, 25, 0.08); padding: var(--s8) var(--s7) var(--s7); }
-.auth form > h1 { font: var(--medium) 2.25rem/1.1 var(--figure-font); letter-spacing: -0.035em; }
-.auth form > h1::before { content: ""; display: block; width: 3.25rem; aspect-ratio: 567 / 452; background: url('/img/logo-mark.png') center / contain no-repeat; margin: 0 0 var(--s5); }
+/* ---- sign-in: a gold cut stone on ink beside the form ---- */
+.auth { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: var(--s5); background: var(--canvas); }
+.auth-card { width: min(56rem, 100%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: var(--paper); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 1px 2px rgba(16, 19, 25, 0.04), 0 24px 48px -12px rgba(16, 19, 25, 0.12); overflow: hidden; animation: rise 300ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.auth-side { display: grid; align-content: space-between; justify-items: start; gap: var(--s6); padding: var(--s7); background: var(--ink); color: var(--line-strong); }
+.auth-name { color: var(--paper); font: var(--medium) 1.5rem/1.2 var(--figure-font); letter-spacing: -0.025em; margin-bottom: var(--s2); }
+.stone { position: relative; justify-self: center; align-self: center; width: min(17rem, 100%); aspect-ratio: 1; }
+.stone .gem { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--gold-dot); stroke-width: 0.7; stroke-linejoin: round; }
+.stone .gem polygon { transform-origin: 100px 100px; animation: facet 300ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.stone .gem-light { fill: var(--gold-dot); stroke: none; }
+.stone .gem-light polygon { opacity: 0; animation: none; }
+/* The stone turns one facet and comes forward while the pointer is on it. */
+.stone .gem { transition: transform 300ms cubic-bezier(0.7, 0, 0.84, 0); }
+@media (hover: hover) {
+  .stone:hover .gem { transform: rotate(22.5deg) scale(1.06); transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+}
+.auth form { display: grid; align-content: center; gap: var(--s4); padding: var(--s8) var(--s7); min-width: 0; }
+.auth form > h1 { font: var(--medium) 2rem/1.1 var(--figure-font); letter-spacing: -0.035em; }
+.auth form > h1 + p { margin-top: calc(-1 * var(--s2)); }
+.auth-mark { width: 3rem; height: auto; }
+.entry { display: grid; gap: 0.3125rem; }
+.entry label { color: var(--ink-2); font-weight: var(--medium); }
+.entry-box { position: relative; display: flex; }
+.auth .entry input { min-block-size: 2.75rem; font-size: 1rem; }
+.auth .entry input[type="password"], .auth .entry input#password { padding-inline-end: 3rem; }
+.auth .entry input[aria-invalid="true"] { border-color: var(--danger); }
+.entry-box button.reveal { position: absolute; inset-block: 0; inset-inline-end: 0; width: 2.75rem; display: grid; place-items: center; padding: 0; background: transparent; border: 0; color: var(--ink-3); }
+.entry-box button.reveal:hover { background: transparent; color: var(--ink); }
+.entry-error, .auth-failure { color: var(--danger); font-size: var(--size-small); }
+.caps { color: var(--warn-text); font-size: var(--size-small); }
+.entry-error:empty, .caps:empty, .auth-failure:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.auth-failure:not(:empty) { background: var(--danger-soft); border: 1px solid var(--danger-edge); border-radius: var(--radius-small); padding: var(--s2) var(--s3); }
+.auth-submit i { display: none; width: 0.875rem; height: 0.875rem; border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: var(--paper); border-radius: 50%; animation: spin 800ms linear infinite; }
+.auth-submit[aria-busy="true"] i { display: block; }
+.auth-loading { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: var(--s6); background: var(--ink); color: var(--paper); font-size: var(--size-section); }
+.auth-loading .stone { width: 12rem; }
+.auth-loading .stone .gem { stroke-width: 0.9; transform: none; }
+.auth-loading .stone .gem polygon { animation: none; }
+.auth-loading .stone .gem { animation: spin 6s linear infinite; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes facet { from { opacity: 0; transform: scale(0.85) rotate(-12deg); } }
+@keyframes spin { to { transform: rotate(1turn); } }
 .demo { border-top: 1px solid var(--line); padding-top: var(--s4); display: grid; gap: var(--s2); }
 .demo h2 { font-size: var(--size-small); color: var(--ink-3); font-weight: var(--regular); }
+.demo-login button.small { min-block-size: 2.75rem; }
 .demo-login { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); background: var(--wash); border-radius: var(--radius-small); padding: var(--s2) var(--s3); }
 .demo-login p { color: var(--ink-3); font-size: var(--size-caption); overflow-wrap: anywhere; }
 
@@ -504,7 +542,14 @@ button.jump { display: none; }
   .pos th, .pos td { white-space: normal; padding-inline: var(--s1); }
   .pos td.num { white-space: nowrap; }
   .auth { padding: var(--s4); }
-  .auth form { padding: var(--s7) var(--s5) var(--s6); }
+  .auth-card { grid-template-columns: minmax(0, 1fr); max-width: 26rem; }
+  .auth-side { grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; gap: var(--s4); padding: var(--s4) var(--s5); }
+  .auth-name { font-size: 1.125rem; margin-bottom: var(--s1); }
+  .auth-side p:not(.auth-name) { font-size: var(--size-small); }
+  .stone { width: 4.5rem; }
+  .stone .gem { stroke-width: 1.6; }
+  .auth form { padding: var(--s6) var(--s5); }
+  .auth-mark { display: none; }
   dialog { width: 100vw; height: 100dvh; margin: 0; border-radius: 0; }
   dialog header, dialog .body, dialog footer { padding-inline: var(--s5); }
 }

@@ -75,6 +75,7 @@ becomes a menu and the window is simply the page.
 | Summary card | `form.ticket` | pieces, customer, payment, total, save |
 | Job board | `board()`, `viewSwitch()` | orders and repairs |
 | Quick search | `openPalette()` | Ctrl K |
+| Sign-in card | `authScreen()` in `views/login.js` | ink panel with the cut stone beside the form; stacks on phones |
 | Notice, empty state | `.notice`, `emptyState()` | |
 
 Shortcuts: **Ctrl K** quick search, **F2** new bill, **F9** save bill. `go(route, 'new')` opens a screen with its

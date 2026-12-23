@@ -1,6 +1,7 @@
-import { el, api, guard, go, state, show, field, values, rupees, when, isAdmin, purityLabel, PURITIES } from './ui.js';
+import { el, api, guard, go, state, show, rupees, when, isAdmin, purityLabel, PURITIES } from './ui.js';
 import { icon } from './icons.js';
 import { openPalette } from './palette.js';
+import { authScreen } from './views/login.js';
 import { dashboard } from './views/home.js';
 import { newBill, bills, estimates, customers } from './views/sales.js';
 import { stock, stockCheck, rates } from './views/stock.js';
@@ -73,39 +74,11 @@ async function render() {
   await entry[2]();
 }
 
-function authScreen(setup, demoLogins = []) {
-  const form = el('form', {},
-    el('h1', {}, setup ? 'Create the admin login' : 'Sign in'),
-    setup && el('p', { className: 'muted' }, 'This login manages stock, rates, accounts and other logins.'),
-    field({ label: 'Username', name: 'username', required: true, autocomplete: 'username' }),
-    field({ label: setup ? 'Password (8 characters or more)' : 'Password', name: 'password', type: 'password',
-      required: true, minLength: setup ? 8 : 1, autocomplete: setup ? 'new-password' : 'current-password' }),
-    el('button', { className: 'wide' }, setup ? 'Create login' : 'Sign in'));
-  form.addEventListener('submit', guard(async () => {
-    await api(setup ? '/api/setup' : '/api/login', values(form));
-    await boot();
-  }));
-  if (demoLogins.length) {
-    const use = (login) => {
-      form.elements.username.value = login.username;
-      form.elements.password.value = login.password;
-      form.requestSubmit();
-    };
-    form.append(el('div', { className: 'demo' },
-      el('h2', {}, 'Demo logins'),
-      el('p', { className: 'muted' }, 'Sample data only. Choose one to sign in.'),
-      demoLogins.map((login) => el('div', { className: 'demo-login' },
-        el('div', {}, el('b', {}, login.label), el('p', { className: 'figure' }, `${login.username} / ${login.password}`)),
-        el('button', { type: 'button', className: 'ghost small', onclick: () => use(login) }, 'Sign in')))));
-  }
-  $('auth').replaceChildren(el('div', { className: 'auth' }, form));
-}
-
 async function boot() {
   const session = await api('/api/session');
   state.user = session.user;
   $('shell').hidden = !state.user;
-  if (!state.user) { authScreen(session.needsSetup, session.demoLogins); return; }
+  if (!state.user) { authScreen({ setup: session.needsSetup, demoLogins: session.demoLogins, onSignedIn: boot }); return; }
   $('auth').replaceChildren();
   const shop = await api('/api/settings');
   $('shopname').textContent = shop.shop_name || 'Jewellery Billing';
