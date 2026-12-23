@@ -1,8 +1,8 @@
 # Design system
 
 **Platinum.** A cool porcelain canvas, one rounded white work sheet, midnight ink, and gold used only as a point of light
-(dots, the current bar, focus, the currency mark). The single expressive element is the large serif figure
-(Instrument Serif) for sales, totals and key numbers; everything else is Hanken Grotesk in sentence case.
+(dots, the current bar, focus, the currency mark). The single expressive element is the large figure
+(Manrope) for sales, totals and key numbers; everything else is Inter in sentence case.
 Fonts are self-hosted in `public/fonts`. Everything lives in `public/styles.css`; shared components are built by `public/js/ui.js`.
 
 > The tables below predate the Platinum redesign; `:root` in `public/styles.css` is the source of truth for tokens.
@@ -41,7 +41,8 @@ Readability floor: nothing below 12px, and 12px only for shortcut hints and char
 
 ### Type
 
-Inter if installed, otherwise Segoe UI Variable. Both numbers and text use tabular figures where money is shown.
+Self-hosted: **Manrope** (`--figure-font`) for headings and large figures, **Inter** (`--text-font`) for body, fields and tables,
+**JetBrains Mono** (`--mono`) for tag numbers and HUIDs. Both numbers and text use tabular figures where money is shown.
 
 | Token | Size | Use |
 |---|---|---|
@@ -58,6 +59,12 @@ Inter if installed, otherwise Segoe UI Variable. Both numbers and text use tabul
 Spacing `--s1` 4 to `--s8` 64. Radius `--radius` 10, `--radius-small` 8, `--radius-large` 14. Controls 44 high, small 32.
 Motion `--ease` 160ms, switched off for reduced motion. Below 1180 the two-column layouts stack; below 800 the sidebar
 becomes a menu and the window is simply the page.
+
+## Dark sidebar, light content
+
+The sidebar and the frame around the work sheet are dark (`--stone-bg`); everything you read or type into is light.
+`#side` redefines the colour tokens with dark values, so components inside it need no rules of their own. Never write a
+fixed colour in a rule: add a token. Body text is 16px (`--size-body`), weights 400 / 500 / 600.
 
 ## Components
 
