@@ -36,7 +36,8 @@ Use tokens only. Add a token in `:root` before introducing a new value.
 | `--amber-ink` on `--amber-soft` | `#7a4a00` on `#fff7e6` | Notices | 7.0:1 |
 
 Dots: `--dot-gold`, `--dot-silver`, `--dot-green`, `--dot-amber`, `--dot-blue`, `--dot-red`.
-Field edges are a little darker than a light reference design on purpose, so people can see where to type.
+Readability floor: nothing below 12px, and 12px only for shortcut hints and chart labels. `:root` holds `--ink-3` `#555C68`,
+`--field-line` `#8E929B` and `--gold-ink` `#86641C`. Field edges are a little darker than a light reference design on purpose, so people can see where to type.
 
 ### Type
 
