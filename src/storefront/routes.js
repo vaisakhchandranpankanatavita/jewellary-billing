@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { indiaDay, GST_PERCENT, PURITIES } from '../billing.js';
-import { HttpError, bad, conflict, text, optional, oneOf, money, scaled } from '../lib/input.js';
+import { HttpError, bad, conflict, text, optional, oneOf, money, scaled, day } from '../lib/input.js';
 import { livePrice } from './pricing.js';
-import { whatsappReady, sendOtp, notifyOrderConfirmed, notifyOrderDispatched, notifyOrderDelivered, notifySchemeDue } from './notify.js';
+import { whatsappReady, sendOtp, notifyOrderConfirmed, notifyOrderDispatched, notifyOrderDelivered, notifySchemeDue, notifyDailyRates } from './notify.js';
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const OTP_MS = 10 * 60 * 1000;
@@ -80,6 +80,7 @@ export default function storefront(db, ctx, route, readPhoto) {
     return {
       ...Object.fromEntries(rows.map((r) => [r.key, r.value])),
       online_payment: payments.ready, sign_in: canSendCodes, demo: demoShop(), demo_sign_in: demoSignIn(),
+      coupons: Boolean(one("SELECT 1 FROM sf_coupons WHERE active = 1 AND (valid_to = '' OR valid_to >= ?)", today())),
     };
   });
 
@@ -314,8 +315,7 @@ export default function storefront(db, ctx, route, readPhoto) {
 
   const shopName = () => ctx.shopSettings().shop_name || 'Jewellery store';
 
-  route('POST', '/api/sf/checkout/init', 'public', async ({ body, req }) => {
-    const c = requireSfCustomer(req);
+  function checkoutCart(c) {
     const cartItems = all(
       `SELECT ci.product_id, ci.quantity, p.name, p.purity, p.net_weight, p.making_type, p.making_value, p.stone_value,
          p.item_id, (${ON_SALE}) AS on_sale
@@ -328,6 +328,36 @@ export default function storefront(db, ctx, route, readPhoto) {
     if (cartItems.some((i) => !rates[i.purity])) {
       throw new HttpError(503, "Today's metal rate is not set yet, so we cannot take this order. Please try again later.");
     }
+    return { cartItems, rates };
+  }
+
+  function findCoupon(code, cartItems, rates) {
+    const coupon = one('SELECT * FROM sf_coupons WHERE code = ? AND active = 1', text(code, 'Coupon code', { max: 30 }));
+    if (!coupon) throw bad('We could not find that code. Check the spelling and try again.');
+    const now = today();
+    if (coupon.valid_from && now < coupon.valid_from) throw bad('This code has not started yet');
+    if (coupon.valid_to && now > coupon.valid_to) throw bad('This code has ended');
+    if (coupon.max_uses && coupon.uses >= coupon.max_uses) throw bad('This code has been used up');
+    const { subtotal, taxable } = cartTotal(cartItems, rates, coupon, 'pickup');
+    if (subtotal < coupon.min_order) {
+      throw bad(`This code is for orders of ₹${(coupon.min_order / 100).toLocaleString('en-IN')} or more before GST`);
+    }
+    // A payment cannot be for nothing.
+    if (taxable < 100) throw bad('This code covers the whole price, so it cannot be used online. Please contact the showroom.');
+    return coupon;
+  }
+
+  // What the order would cost with a code, before anything is saved.
+  route('POST', '/api/sf/checkout/quote', 'public', ({ body, req }) => {
+    const { cartItems, rates } = checkoutCart(requireSfCustomer(req));
+    const coupon = findCoupon(body.couponCode, cartItems, rates);
+    const [ship, pickup] = ['ship', 'pickup'].map((way) => cartTotal(cartItems, rates, coupon, way));
+    return { code: coupon.code, kind: coupon.kind, ship, pickup };
+  });
+
+  route('POST', '/api/sf/checkout/init', 'public', async ({ body, req }) => {
+    const c = requireSfCustomer(req);
+    const { cartItems, rates } = checkoutCart(c);
 
     const fulfillment = oneOf(body.fulfillment ?? 'ship', ['ship', 'pickup'], 'Fulfillment');
     const ship = fulfillment === 'ship';
@@ -344,17 +374,8 @@ export default function storefront(db, ctx, route, readPhoto) {
       throw bad(`We don't deliver to pincode ${address.ship_pincode} yet`);
     }
 
-    let coupon = null;
-    if (body.couponCode) {
-      coupon = one('SELECT * FROM sf_coupons WHERE code = ? AND active = 1', text(body.couponCode, 'Coupon'));
-      if (!coupon) throw bad('Coupon code not found or expired');
-      const now = today();
-      if (coupon.valid_from && now < coupon.valid_from) throw bad('Coupon not active yet');
-      if (coupon.valid_to && now > coupon.valid_to) throw bad('Coupon has expired');
-      if (coupon.max_uses && coupon.uses >= coupon.max_uses) throw bad('Coupon usage limit reached');
-    }
+    const coupon = body.couponCode ? findCoupon(body.couponCode, cartItems, rates) : null;
     const totals = cartTotal(cartItems, rates, coupon, fulfillment);
-    if (coupon && totals.subtotal < coupon.min_order) throw bad('Your order is below the minimum for this coupon');
 
     // A trial order asks for no identity numbers.
     const pan = demo ? '' : optional(body.pan, 'PAN', 10).toUpperCase() || c.pan;
@@ -526,20 +547,25 @@ export default function storefront(db, ctx, route, readPhoto) {
 
   route('GET', '/api/sf/coupons', 'admin', () => ({ coupons: all('SELECT * FROM sf_coupons ORDER BY id DESC') }));
   route('POST', '/api/sf/coupons', 'admin', ({ body }) => {
-    const id = insert('sf_coupons', {
+    const row = {
       code: text(body.code, 'Code', { max: 30 }).toUpperCase(),
       kind: oneOf(body.kind, ['percent', 'flat', 'free_shipping'], 'Kind'),
-      value: money(body.value, 'Value'),
-      min_order: money(body.minOrder ?? 0, 'Minimum order'),
-      max_uses: scaled(body.maxUses ?? 0, 1, 'Max uses'),
-      valid_from: optional(body.validFrom, 'Valid from', 10),
-      valid_to: optional(body.validTo, 'Valid to', 10),
+      value: body.kind === 'free_shipping' ? 0 : money(body.value, 'Discount'),
+      min_order: money(body.minOrder, 'Minimum order'),
+      max_uses: scaled(body.maxUses || 0, 1, 'Number of uses'),
+      valid_from: day(body.validFrom, 'First day', { required: false }),
+      valid_to: day(body.validTo, 'Last day', { required: false }),
       active: 1, uses: 0,
-    });
-    return { id };
+    };
+    if (!/^[A-Z0-9-]{3,}$/.test(row.code)) throw bad('Use 3 or more letters and digits for the code, with no spaces');
+    if (row.kind === 'percent' && (row.value < 100 || row.value > 9900)) throw bad('Enter a discount from 1% to 99%');
+    if (row.kind === 'flat' && row.value < 100) throw bad('Enter an amount of ₹1 or more');
+    if (row.valid_from && row.valid_to && row.valid_to < row.valid_from) throw bad('The last day is before the first day');
+    return { id: ctx.unique(() => insert('sf_coupons', row), 'That code already exists') };
   });
   route('POST', '/api/sf/coupons/:id/toggle', 'admin', ({ params }) => {
-    run('UPDATE sf_coupons SET active = 1-active WHERE id=?', Number(params[0]));
+    const coupon = ctx.must('sf_coupons', params[0], 'Coupon');
+    run('UPDATE sf_coupons SET active = 1-active WHERE id=?', coupon.id);
     return { ok: true };
   });
 
@@ -784,21 +810,80 @@ export default function storefront(db, ctx, route, readPhoto) {
     return { ok: true };
   });
 
+  // A trial visitor has no phone number to write to.
+  const canMessage = (c) => Boolean(c.whatsapp_opt_in) && !c.phone.startsWith('demo-');
+  const wasSent = (kind, customerId, payload) => Boolean(one(
+    "SELECT 1 FROM sf_notifications WHERE kind=? AND customer_id=? AND payload=? AND date(sent_at, '+330 minutes')=?",
+    kind, customerId, payload, today(),
+  ));
+  // Each message is noted before it goes out, so pressing the button twice in a day never writes to anyone twice.
+  async function sendToAll(kind, list, send) {
+    if (!whatsappReady) throw new HttpError(503, 'WhatsApp is not set up on the server yet, so nothing was sent');
+    let sent = 0;
+    let failed = 0;
+    for (const { customerId, payload, ...rest } of list) {
+      if (wasSent(kind, customerId, payload)) continue;
+      const id = insert('sf_notifications', { customer_id: customerId, channel: 'whatsapp', kind, payload, sent_at: stamp() });
+      try {
+        await send(rest);
+        sent++;
+      } catch (error) {
+        run('DELETE FROM sf_notifications WHERE id=?', id);
+        console.error(error.message);
+        failed++;
+      }
+    }
+    return { sent, failed };
+  }
+
+  const onlineSchemes = () => all(
+    `SELECT s.*, c.name AS customer_name, c.phone, c.whatsapp_opt_in,
+       COUNT(i.id) AS count, COALESCE(SUM(i.amount), 0) AS paid,
+       MAX(strftime('%Y-%m', i.created_at, '+330 minutes')) AS last_month
+     FROM sf_online_schemes s JOIN sf_customers c ON c.id=s.customer_id
+     LEFT JOIN sf_scheme_installments i ON i.online_scheme_id=s.id GROUP BY s.id ORDER BY s.id DESC`,
+  ).map((s) => ({ ...s, due: s.status === 'active' && s.count < s.months && (s.last_month ?? '') < today().slice(0, 7) }));
+  const schemesToRemind = () => onlineSchemes().filter((s) => s.due && canMessage(s))
+    .map((s) => ({ customerId: s.customer_id, payload: s.number, scheme: s }));
+
   route('GET', '/api/sf/admin/schemes', 'admin', () => ({
-    schemes: all(
-      `SELECT s.*, c.name AS customer_name, c.phone AS customer_phone FROM sf_online_schemes s
-       JOIN sf_customers c ON c.id=s.customer_id ORDER BY s.id DESC`,
-    ),
+    whatsapp: whatsappReady,
+    to_remind: schemesToRemind().filter((r) => !wasSent('scheme_due', r.customerId, r.payload)).length,
+    schemes: onlineSchemes(),
   }));
+
+  route('POST', '/api/sf/admin/remind-schemes', 'admin', () => sendToAll('scheme_due', schemesToRemind(),
+    ({ scheme }) => notifySchemeDue({ phone: scheme.phone, name: scheme.customer_name, whatsapp_opt_in: 1 }, scheme)));
+
+  // ---- Today's rates by WhatsApp ----
+
+  // Only prices saved today go out, so nobody is sent an old one under today's date.
+  const ratesToday = () => ctx.currentRates().filter((r) => indiaDay(new Date(r.created_at)) === today());
+  const rateReaders = () => all('SELECT * FROM sf_customers').filter(canMessage)
+    .map((c) => ({ customerId: c.id, payload: today(), customer: c }));
+
+  route('GET', '/api/sf/admin/notify-rates', 'admin', () => ({
+    whatsapp: whatsappReady,
+    saved_today: ratesToday().length > 0,
+    to_send: rateReaders().filter((r) => !wasSent('daily_rates', r.customerId, r.payload)).length,
+  }));
+  route('POST', '/api/sf/admin/notify-rates', 'admin', () => {
+    const rates = ratesToday();
+    if (!rates.length) throw conflict("Save today's metal rates before sending them");
+    return sendToAll('daily_rates', rateReaders(), ({ customer }) => notifyDailyRates([customer], rates));
+  });
 
   // ---- Appointments ----
 
   route('POST', '/api/sf/appointments', 'public', ({ body, req }) => {
     const c = requireSfCustomer(req);
+    const scheduledAt = text(body.scheduledAt, 'Date and time', { max: 19 });
+    const [bookedDay, time] = scheduledAt.split('T');
+    if (!/^([01]\d|2[0-3]):[0-5]\d(:00)?$/.test(time ?? '') || day(bookedDay, 'Date') < today()) throw bad('Choose a day and time that is still to come');
     const id = insert('sf_appointments', {
       customer_id: c.id,
       kind: oneOf(body.kind ?? 'in_store', ['in_store', 'video_call'], 'Type'),
-      scheduled_at: text(body.scheduledAt, 'Date and time'),
+      scheduled_at: scheduledAt,
       note: optional(body.note, 'Note', 500),
       status: 'pending',
       created_at: stamp(),
@@ -813,17 +898,24 @@ export default function storefront(db, ctx, route, readPhoto) {
     };
   });
 
+  // Times are kept as the showroom's own clock time, such as 2026-05-01T15:00:00.
   route('GET', '/api/sf/admin/appointments', 'admin', () => ({
+    today: today(),
     appointments: all(
       `SELECT a.*, c.name AS customer_name, c.phone AS customer_phone FROM sf_appointments a
-       JOIN sf_customers c ON c.id=a.customer_id WHERE a.status='pending' ORDER BY a.scheduled_at`,
+       JOIN sf_customers c ON c.id=a.customer_id
+       ORDER BY substr(a.scheduled_at, 1, 10) >= ? DESC, a.scheduled_at DESC LIMIT 500`, today(),
     ),
   }));
 
-  route('POST', '/api/sf/admin/appointments/:id/confirm', 'admin', ({ params }) => {
-    run('UPDATE sf_appointments SET status=? WHERE id=?', 'confirmed', Number(params[0]));
+  const setAppointment = (id, from, status) => {
+    const booking = ctx.must('sf_appointments', id, 'Booking');
+    if (!from.includes(booking.status)) throw conflict(`This booking is already ${booking.status}`);
+    run('UPDATE sf_appointments SET status=? WHERE id=?', status, booking.id);
     return { ok: true };
-  });
+  };
+  route('POST', '/api/sf/admin/appointments/:id/confirm', 'admin', ({ params }) => setAppointment(params[0], ['pending'], 'confirmed'));
+  route('POST', '/api/sf/admin/appointments/:id/cancel', 'admin', ({ params }) => setAppointment(params[0], ['pending', 'confirmed'], 'cancelled'));
 
   // ---- Pincode management (admin) ----
 
@@ -844,45 +936,5 @@ export default function storefront(db, ctx, route, readPhoto) {
       body.cod ? 1 : 0,
     );
     return { ok: true };
-  });
-
-  // ---- Daily rate broadcast (called by admin or a cron) ----
-
-  route('POST', '/api/sf/admin/notify-rates', 'admin', async () => {
-    const customers = all('SELECT * FROM sf_customers WHERE whatsapp_opt_in=1');
-    const rates = ctx.currentRates();
-    let sent = 0;
-    for (const c of customers) {
-      try {
-        await import('./notify.js').then((m) => m.notifyDailyRates([c], rates));
-        sent++;
-      } catch {}
-    }
-    return { sent };
-  });
-
-  // ---- Scheme due reminders (called by admin or a cron) ----
-
-  route('POST', '/api/sf/admin/remind-schemes', 'admin', async () => {
-    const schemes = all(
-      `SELECT s.*, c.phone, c.name AS customer_name, c.whatsapp_opt_in FROM sf_online_schemes s
-       JOIN sf_customers c ON c.id=s.customer_id WHERE s.status='active'`,
-    );
-    let sent = 0;
-    for (const s of schemes) {
-      const count = one('SELECT COUNT(*) AS n FROM sf_scheme_installments WHERE online_scheme_id=?', s.id).n;
-      if (count >= s.months) continue;
-      const lastPaid = one(
-        `SELECT substr(created_at,1,7) AS month FROM sf_scheme_installments WHERE online_scheme_id=? ORDER BY id DESC LIMIT 1`,
-        s.id,
-      );
-      const thisMonth = today().slice(0, 7);
-      if (lastPaid?.month === thisMonth) continue;
-      try {
-        await notifySchemeDue({ phone: s.phone, name: s.customer_name, whatsapp_opt_in: s.whatsapp_opt_in }, s);
-        sent++;
-      } catch {}
-    }
-    return { sent };
   });
 }

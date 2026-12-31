@@ -141,14 +141,15 @@ export const purityField = (value = '22K') =>
   ({ name: 'purity', label: 'Purity', options: PURITIES.map((p) => [p, purityLabel(p)]), value });
 
 // A modal form. It stays open and shows the reason if saving fails.
-export function formDialog(title, content, submitLabel, onSubmit) {
+// `danger` is for a step that cannot be undone: a red button, with focus starting on the safe one.
+export function formDialog(title, content, submitLabel, onSubmit, { danger = false, keep = 'Cancel' } = {}) {
   const error = el('p', { className: 'form-error', role: 'alert' });
-  const submit = el('button', {}, submitLabel);
+  const submit = el('button', { className: danger ? 'danger' : '' }, submitLabel);
   const dialog = el('dialog');
   const form = el('form', {},
     el('header', {}, el('h2', {}, title), el('button', { type: 'button', className: 'ghost small', onclick: () => dialog.close() }, 'Close')),
     el('div', { className: 'body' }, Array.isArray(content) ? fields(content) : content, error),
-    el('footer', {}, el('button', { type: 'button', className: 'ghost', onclick: () => dialog.close() }, 'Cancel'), submit));
+    el('footer', {}, el('button', { type: 'button', className: 'ghost', autofocus: danger, onclick: () => dialog.close() }, keep), submit));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     submit.disabled = true;

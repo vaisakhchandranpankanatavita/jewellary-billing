@@ -196,6 +196,8 @@ export default function reports(ctx, route) {
         HAVING pieces < ? ORDER BY pieces`, settings.low_stock_level),
       overdueLoans: user.role === 'admin'
         ? count(`SELECT COUNT(*) AS n FROM loans WHERE status = 'open' AND due_date < ?`, now) : null,
+      bookings: user.role === 'admin'
+        ? count("SELECT COUNT(*) AS n FROM sf_appointments WHERE status = 'pending' AND substr(scheduled_at, 1, 10) >= ?", now) : null,
       schemesDue: count(`SELECT COUNT(*) AS n FROM schemes s WHERE s.status = 'active'
         AND (SELECT COUNT(*) FROM scheme_installments i WHERE i.scheme_id = s.id) < s.months
         AND NOT EXISTS (SELECT 1 FROM scheme_installments i WHERE i.scheme_id = s.id

@@ -206,6 +206,7 @@ export async function dashboard() {
       `${s.pieces} left`,
       '#stock',
     ]),
+    ...(data.bookings ? [['Store bookings to confirm', String(data.bookings), '#bookings']] : []),
     ...(data.schemesDue ? [['Scheme instalments not collected this month', String(data.schemesDue), '#schemes']] : []),
     ...(data.overdueLoans ? [['Gold loans past their due date', String(data.overdueLoans), '#loans']] : []),
     ...data.upcoming.map((u) => [

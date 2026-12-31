@@ -247,3 +247,91 @@ test('trial shopping places an order with no payment and touches no real records
   assert.equal((await ok(visitor('/api/sf/orders'))).orders.length, 1);
   assert.equal((await ok(client()('/api/sf/me'))).customer, null);
 });
+
+const inDays = (n, time = '15:00') => `${new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })}T${time}:00`;
+
+test('a booked visit reaches the shop, and is answered once', async (t) => {
+  const { client, admin, customer, ok, fails } = await shop(t);
+  const password = randomBytes(12).toString('hex');
+  await ok(admin('/api/users', { username: 'counter', password, role: 'staff' }));
+  const staff = client();
+  await ok(staff('/api/login', { username: 'counter', password }));
+  const buyer = await customer('9000000001');
+  const book = (scheduledAt) => buyer('/api/sf/appointments', { kind: 'video_call', scheduledAt, note: 'Bangles' });
+  for (const wrong of ['soon', inDays(-2), inDays(2, '27:00'), `${inDays(2)}<b>`]) await fails(book(wrong), 400);
+  const later = await ok(book(inDays(5)));
+  const sooner = await ok(book(inDays(2)));
+
+  const list = async () => (await ok(admin('/api/sf/admin/appointments'))).appointments;
+  assert.deepEqual((await list()).map((a) => [a.id, a.status, a.customer_phone]), [[later.id, 'pending', '9000000001'], [sooner.id, 'pending', '9000000001']]);
+  assert.equal((await ok(admin('/api/dashboard'))).bookings, 2);
+  assert.equal((await ok(staff('/api/dashboard'))).bookings, null);
+
+  const answer = (id, word, who = admin) => who(`/api/sf/admin/appointments/${id}/${word}`, {});
+  await fails(answer(sooner.id, 'confirm', staff), 403);
+  await fails(answer(999, 'confirm'), 404);
+  await ok(answer(sooner.id, 'confirm'));
+  await fails(answer(sooner.id, 'confirm'), 409, /already confirmed/);
+  await ok(answer(later.id, 'cancel'));
+  await fails(answer(later.id, 'confirm'), 409, /already cancelled/);
+  assert.deepEqual((await list()).map((a) => a.status), ['cancelled', 'confirmed'], 'a confirmed visit stays on the list');
+  assert.equal((await ok(admin('/api/dashboard'))).bookings, 0);
+});
+
+test('a coupon is checked by the server and takes the right amount off', async (t) => {
+  const razorpay = fakeRazorpay();
+  const { admin, customer, ok, fails } = await shop(t, { payments: createPayments({ ...KEY, request: razorpay.request }) });
+  await ok(admin('/api/rates', { rates: { '22K': 9000 } }));
+  const { id } = await ok(admin('/api/sf/admin/products', { ...PIECE, netWeight: 0.5 })); // 4,950 before GST
+  const buyer = await customer('9000000001');
+  await ok(buyer('/api/sf/cart', { productId: id }));
+  assert.equal((await ok(buyer('/api/sf/shop'))).coupons, false);
+
+  const make = (row) => admin('/api/sf/coupons', { kind: 'percent', value: 10, ...row });
+  await fails(buyer('/api/sf/coupons', { code: 'MINE', kind: 'percent', value: 50 }), 401);
+  for (const wrong of [{ code: 'TWO WORDS' }, { code: 'BIG', value: 150 }, { code: 'NIL', value: 0 }, { code: 'NOFLAT', kind: 'flat', value: 0 },
+    { code: 'BACK', validFrom: '2030-02-01', validTo: '2030-01-01' }]) await fails(make(wrong), 400);
+  await ok(make({ code: 'ten', maxUses: 1 }));
+  await fails(make({ code: 'TEN' }), 409, /already exists/);
+  await ok(make({ code: 'SHIPFREE', kind: 'free_shipping', value: '' }));
+  await ok(make({ code: 'OLD', validTo: '2020-01-01' }));
+  await ok(make({ code: 'LATER', validFrom: '2999-01-01' }));
+  await ok(make({ code: 'BIGORDER', minOrder: 5000 }));
+  await ok(make({ code: 'ALL', kind: 'flat', value: 90000 }));
+  assert.equal((await ok(buyer('/api/sf/shop'))).coupons, true);
+
+  const quote = (couponCode) => buyer('/api/sf/checkout/quote', { couponCode });
+  await fails(quote('OLD'), 400, /ended/);
+  await fails(quote('LATER'), 400, /not started/);
+  await fails(quote('BIGORDER'), 400, /₹5,000 or more/);
+  await fails(quote('ALL'), 400, /whole price/);
+  await fails(quote('NOPE'), 400, /could not find/);
+  assert.equal((await ok(quote('shipfree'))).ship.shipping, 0);
+  const seen = await ok(quote('ten'));
+  assert.deepEqual([seen.code, seen.ship.couponDiscount, seen.ship.gst, seen.ship.shipping, seen.ship.total, seen.pickup.total],
+    ['TEN', 49500, 13365, 15000, 473865, 458865]);
+
+  const pickup = { fulfillment: 'pickup', ship_name: 'Asha', ship_phone: '9000000001', couponCode: 'TEN' };
+  const order = await ok(buyer('/api/sf/checkout/init', pickup));
+  assert.equal(razorpay.orders.get(order.checkout.order_id).amount, seen.pickup.total, 'the price shown is the price charged');
+  await ok(buyer('/api/sf/checkout/confirm', { orderId: order.orderId, ...razorpay.pay(order.checkout.order_id) }));
+  const { coupons } = await ok(admin('/api/sf/coupons'));
+  const ten = coupons.find((c) => c.code === 'TEN');
+  assert.equal(ten.uses, 1);
+  await ok(buyer('/api/sf/cart', { productId: id }));
+  await fails(quote('TEN'), 400, /used up/);
+  const free = coupons.find((c) => c.code === 'SHIPFREE');
+  await ok(admin(`/api/sf/coupons/${free.id}/toggle`, {}));
+  await fails(quote('SHIPFREE'), 400, /could not find/);
+  await fails(admin('/api/sf/coupons/999/toggle', {}), 404);
+});
+
+test('without WhatsApp keys nothing is sent or counted as sent', async (t) => {
+  const { db, admin, customer, ok, fails } = await shop(t);
+  await customer('9000000001');
+  await ok(admin('/api/rates', { rates: { '22K': 9000 } }));
+  assert.equal((await ok(admin('/api/sf/admin/schemes'))).whatsapp, false);
+  await fails(admin('/api/sf/admin/remind-schemes', {}), 503, /not set up/);
+  await fails(admin('/api/sf/admin/notify-rates', {}), 503, /not set up/);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sf_notifications').get().n, 0);
+});

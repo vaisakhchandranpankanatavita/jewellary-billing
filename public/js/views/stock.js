@@ -4,6 +4,7 @@ import {
   takeIntent, sku,
 } from '../ui.js';
 import { barcodeSvg } from '../barcode.js';
+import { rateMessage } from './bookings.js';
 
 const makingText = (i) => (i.making_type === 'percent' ? `${i.making_value / 100}%`
   : `${rupees(i.making_value)}${i.making_type === 'per_gram' ? '/g' : ''}`);
@@ -149,7 +150,7 @@ export async function rates() {
     toast('Shop rates saved. New bills use them.');
     await rates();
   }));
-  show(heading('Metal rates', fetchLive), panel('Shop rates', [premiums, note, form]),
+  show(heading('Metal rates', fetchLive), panel('Shop rates', [premiums, note, form]), isAdmin() && await rateMessage(rates),
     panel('Recent changes', table([['Saved'], ['Purity'], ['Per gram', 'num'], ['Source']],
       history.rows.map((r) => [when(r.created_at), purityLabel(r.purity), rupees(r.paise_per_gram), r.source]))));
 }

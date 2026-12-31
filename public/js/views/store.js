@@ -220,6 +220,6 @@ export async function storeOrders() {
         el('div', {}, sku(o.number), el('p', { className: 'muted' }, o.invoice_number)), when(o.confirmed_at || o.created_at), o.pieces,
         el('div', {}, el('b', {}, o.ship_name), el('p', { className: 'muted' }, [o.ship_phone || o.customer_phone,
           o.fulfillment === 'pickup' ? 'Pick up from the showroom' : [o.ship_line, o.ship_city, o.ship_state, o.ship_pincode].join(', ')].join(', '))),
-        rupees(o.total), status(o.status), next(o),
+        o.coupon_code ? el('div', {}, rupees(o.total), el('p', { className: 'muted' }, `Coupon ${o.coupon_code}`)) : rupees(o.total), status(o.status), next(o),
       ]), 'No paid orders yet. They appear here as soon as a customer pays.')));
 }

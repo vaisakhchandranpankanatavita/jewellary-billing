@@ -286,6 +286,7 @@ td .row { flex-wrap: nowrap; }
 td.num .row { justify-content: flex-end; }
 .empty { color: var(--ink-3); padding: var(--s2) 0; }
 
+.call { display: inline-flex; align-items: center; min-block-size: 2rem; color: var(--ink-2); text-underline-offset: 4px; text-decoration-color: var(--line-strong); }
 /* status tags: a dot and a word, no box */
 .tag { display: inline-flex; align-items: center; gap: 0.4375rem; color: var(--ink-2); font: var(--regular) var(--size-small)/1.6 var(--text-font); text-transform: capitalize; white-space: nowrap; }
 .tag::before { content: ""; width: 0.4375rem; height: 0.4375rem; border-radius: 50%; background: var(--ink-3); flex: none; }
@@ -561,7 +562,8 @@ button.jump { display: none; }
   #shell.menu-open #side { display: flex; }
   #column { margin: 0; border: 0; border-radius: 0; min-height: 100vh; }
   #ratebar { gap: var(--s3); padding: 0 var(--s4); border-radius: 0; }
-  #menu { display: inline-flex; flex: none; min-block-size: 2rem; padding-inline: var(--s3); }
+  #menu { display: inline-flex; flex: none; min-block-size: 2.75rem; padding-inline: var(--s3); }
+  td button.small, td .call { min-block-size: 2.75rem; }
   #ratebar .rate-when, #ratebar .ratebar-date { display: none; }
   .ratebar-rates { gap: var(--s3); flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   #main { padding: var(--s3) var(--s4) var(--s8); }

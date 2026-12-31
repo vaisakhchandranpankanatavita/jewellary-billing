@@ -35,23 +35,42 @@ const ICON = {
   heart: '<path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1z"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  left: '<path d="m15 5-7 7 7 7"/>',
-  right: '<path d="m9 5 7 7-7 7"/>',
   pause: '<path d="M9 6v12M15 6v12"/>',
   play: '<path d="m9 6 9 6-9 6z"/>',
 };
-const ASSURANCE_ICONS = {
-  rupee: '<path d="M7 5h10M7 9h10M14.5 19 7 12.5h3.5a4 4 0 0 0 0-7.5"/>',
-  truck: '<path d="M3 6h11v10H3zM14 9h4l3 3.5V16h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
-  video: '<path d="M3 6.5h12v11H3zM15 10.5l6-3.5v10l-6-3.5"/>',
-  saving: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
-};
 const icon = (name) => {
-  const shape = ICON[name] ?? ASSURANCE_ICONS[name];
   const box = document.createElement('template');
-  box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
+  box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
   return box.content.firstChild;
 };
+
+// A brilliant-cut stone seen from above: table, star facets, kites and girdle. Drawn once, then copied.
+const gem = (() => {
+  const at = (radius, turn) => { const a = (turn * Math.PI) / 8; return `${(200 + 198 * radius * Math.cos(a)).toFixed(1)} ${(200 + 198 * radius * Math.sin(a)).toFixed(1)}`; };
+  let lines = '';
+  let facets = '';
+  for (let i = 0; i < 16; i += 2) {
+    const [table, next, star] = [at(0.52, i), at(0.52, i + 2), at(0.74, i + 1)];
+    lines += `M${at(1, i)}L${star}L${table}L${next}L${star}L${at(1, i + 2)}M${star}L${at(1, i + 1)}`;
+    facets += `<path class="facet" d="M${table}L${star}L${next}z"/>`;
+  }
+  const box = document.createElement('template');
+  box.innerHTML = `<svg class="gem" viewBox="0 0 400 400" aria-hidden="true">${facets}<path class="cut" pathLength="1" d="${lines}"/><circle class="cut" pathLength="1" cx="200" cy="200" r="198"/></svg>`;
+  return () => box.content.firstChild.cloneNode(true);
+})();
+
+// Small cut stones, seen from the side, that drift up behind every page.
+// Each is [left %, size px, seconds to cross, how far along it starts, sideways px].
+document.body.prepend(el('div', { id: 'drift', 'aria-hidden': 'true' }, ...[
+  [5, 34, 52, .12, 30], [88, 26, 44, .3, -24], [46, 20, 60, .52, 36], [71, 40, 56, .7, -30], [22, 24, 48, .86, 20], [94, 32, 62, .94, -36],
+  [13, 20, 58, .44, 28], [60, 28, 50, .05, -20], [35, 38, 64, .24, 24], [79, 18, 46, .6, 30], [2, 26, 54, .78, 18], [53, 22, 66, .38, -28],
+].map(([left, size, time, from, side]) => {
+  const box = document.createElement('template');
+  box.innerHTML = '<svg viewBox="0 0 24 24"><path class="light" d="M9 9h6l-3 12z"/><path d="M6 3h12l4 6-10 12L2 9zM2 9h20M6 3l3 6 3-6 3 6 3-6M9 9l3 12 3-12"/></svg>';
+  const stone = box.content.firstChild;
+  for (const [name, value] of Object.entries({ '--left': `${left}%`, '--size': `${size}px`, '--time': `${time}s`, '--from': `${-time * from}s`, '--side': `${side}px` })) stone.style.setProperty(name, value);
+  return stone;
+})));
 
 const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const dateStr = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -61,7 +80,7 @@ const purityLine = (p) => `${p.purity} ${p.metal && p.metal !== 'diamond' ? p.me
 const status = (s) => el('span', { className: `status status-${s}` }, sentence(s));
 const link = (href, text) => el('a', { href, className: 'link' }, text);
 const button = (text, onclick, className = 'btn') => el('button', { type: 'button', className, onclick }, text);
-const pageHead = (title, intro) => el('header', { className: 'page-head' }, el('h1', {}, title), intro && el('p', {}, intro));
+const pageHead = (title, intro) => el('header', { className: 'page-head' }, gem(), el('h1', {}, title), intro && el('p', {}, intro));
 const page = (...children) => app.replaceChildren(el('div', { className: 'page' }, ...children));
 
 // Runs a click's request once, and says so if it fails.
@@ -93,7 +112,7 @@ function field(label, props = {}, { hint, check } = {}) {
   const validate = () => { const m = check?.(input.value.trim()); setError(m); return !m; };
   input.addEventListener('blur', () => { if (input.value.trim()) validate(); });
   input.addEventListener('input', () => setError(''));
-  return { node, input, help, validate, get value() { return input.value.trim(); } };
+  return { node, input, help, validate, setError, get value() { return input.value.trim(); } };
 }
 // Every field is checked, then focus goes to the first that needs attention.
 function allValid(fields) {
@@ -115,6 +134,26 @@ for (const dialog of [$('menu'), $('search')]) {
 $('menu-btn').addEventListener('click', () => $('menu').showModal());
 $('search-btn').addEventListener('click', () => { $('search').showModal(); $('search-input').focus(); });
 document.querySelector('.skip-link').addEventListener('click', (e) => { e.preventDefault(); app.focus(); });
+
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let still = lessMotion || localStorage.getItem('still') === '1';
+function showMotion() {
+  document.documentElement.toggleAttribute('data-still', still);
+  const film = app.querySelector('.hero video');
+  if (film && still) film.pause(); else film?.play().catch(() => {});
+  const label = still ? 'Play motion' : 'Pause motion';
+  $('motion-btn').textContent = label;
+  const toggle = app.querySelector('.film-toggle');
+  toggle?.replaceChildren(icon(still ? 'play' : 'pause'));
+  toggle?.setAttribute('aria-label', label);
+}
+function switchMotion() {
+  still = !still;
+  localStorage.setItem('still', still ? '1' : '');
+  showMotion();
+}
+$('motion-btn').addEventListener('click', switchMotion);
+showMotion();
 
 let searchRun = 0;
 $('search-input').addEventListener('input', async () => {
@@ -163,35 +202,94 @@ async function refreshRates() {
 async function refreshCart() {
   state.cart = (await api('/api/sf/cart').catch(() => ({ items: [] }))).items;
   const count = state.cart.reduce((s, i) => s + i.quantity, 0);
+  if (!still && !lessMotion && count > Number($('cart-count').textContent)) $('cart-count').animate([{ scale: 1.6 }, { scale: 1 }], { duration: 500, easing: 'cubic-bezier(.16, 1, .3, 1)' });
   $('cart-count').textContent = count;
   $('cart-count').hidden = count === 0;
   $('cart-link').setAttribute('aria-label', count ? `Cart, ${count} ${count === 1 ? 'piece' : 'pieces'}` : 'Cart');
 }
 
 const PAGES = {
-  collections: ['Collection', renderCollection], product: ['Jewellery', renderProduct], rates: ["Today's rates", renderRates],
+  collections: ['Collection', renderCollection], product: ['Jewellery', renderProduct], rates: ["Today’s rates", renderRates],
   cart: ['Your cart', renderCart], checkout: ['Checkout', renderCheckout], wishlist: ['Saved pieces', renderWishlist],
   account: ['Your account', renderAccount], schemes: ['Gold savings scheme', renderSchemes], appointment: ['Book a visit', renderAppointment],
 };
 const setTitle = (title) => { document.title = [title, state.shop.shop_name || 'Jewellery store'].filter(Boolean).join(' | '); };
 
 async function route() {
-  const hash = window.location.hash;
-  const [section, sub] = hash.slice(1).split('?')[0].split('/').filter(Boolean);
+  const [hash, query] = window.location.hash.split('?');
+  const [section, sub] = hash.slice(1).split('/').filter(Boolean);
   const [title, render] = PAGES[section] ?? [null, renderHome];
   setTitle(title);
-  document.querySelectorAll('#main-nav a').forEach((a) => {
+  document.querySelectorAll('#main-nav a, .cat-bar a').forEach((a) => {
     if (a.getAttribute('href') === hash) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   try {
-    await render(sub);
+    await render(sub, new URLSearchParams(query));
+    reveal();
   } catch {
     page(empty('This page did not load', 'Check your connection, then try again.', button('Try again', route)));
   }
 }
+$('site-footer').prepend(gem());
 $('footer-year').textContent = new Date().getFullYear();
 $('to-top').addEventListener('click', () => window.scrollTo({ top: 0 }));
-window.addEventListener('hashchange', () => { document.querySelector('.toast')?.remove(); window.scrollTo({ top: 0, behavior: 'instant' }); route(); });
+
+// ---- Movement ----
+
+// Text rises and photographs open as they are scrolled to, once each. The styles hold every
+// piece at its first frame until it gets "in"; without them, or with less motion, it is simply there.
+const RISE = '.section-head, .assurances li, .budget-list li, .ledger-layout > *, .savings > :first-child, .savings-art, .scene-copy > *, .rate-strip .section > *, .toolbar, .product-info > *, .rates-table > div, .cart-item, .summary, .empty';
+const UNVEIL = '.product-card, .tiles li, .feature';
+const seen = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    seen.unobserve(target);
+    target.classList.add('in');
+    if (target.matches('.ledger-layout > :last-child')) countUp(target.querySelector('.ledger-total'));
+  }
+}, { rootMargin: '0px 0px -8% 0px' });
+function reveal() {
+  if (still || lessMotion) return;
+  for (const [kind, which] of [['rise', RISE], ['unveil', UNVEIL]]) {
+    for (const node of app.querySelectorAll(which)) {
+      if (node.classList.contains(kind)) continue;
+      node.classList.add(kind);
+      node.style.setProperty('--i', [...node.parentElement.children].indexOf(node) % 5);
+      seen.observe(node);
+    }
+  }
+}
+function countUp(node) {
+  const text = node.textContent;
+  const total = Number(text.replace(/\D/g, '')) * 100;
+  const start = performance.now();
+  const step = (now) => {
+    const t = Math.min((now - start) / 1400, 1);
+    node.textContent = t < 1 ? rupees(total * (1 - (1 - t) ** 4)) : text;
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+document.querySelectorAll('#main-nav a, .menu-more a').forEach((a, i) => a.style.setProperty('--i', i));
+
+// The photo of the piece that was chosen grows into the photo on its own page.
+let chosen = null;
+app.addEventListener('click', (e) => {
+  const card = e.target.closest('.product-card h3 a')?.closest('.product-card');
+  if (!card) return;
+  if (chosen) chosen.style.viewTransitionName = '';
+  chosen = card.querySelector('.product-card-img');
+  chosen.style.viewTransitionName = 'piece';
+});
+window.addEventListener('hashchange', () => {
+  document.querySelector('.toast')?.remove();
+  const go = () => { window.scrollTo({ top: 0, behavior: 'instant' }); return route(); };
+  if (still || lessMotion || !document.startViewTransition) { go(); return; }
+  // A slow connection shows the loading shapes after half a second instead of holding the old page.
+  const change = document.startViewTransition(() => Promise.race([go(), new Promise((done) => { setTimeout(done, 500); })]));
+  change.ready.catch(() => {}); // the browser skips the effect when the tab is hidden
+});
+
 
 const empty = (title, text, ...actions) => el('div', { className: 'empty' }, el('h2', {}, title), text && el('p', {}, text), ...actions);
 const skeletons = () => el('div', { className: 'product-grid', 'aria-hidden': 'true' }, ...Array.from({ length: 4 }, () => el('div', { className: 'skeleton' })));
@@ -219,7 +317,8 @@ async function addToCart(p) {
 function productCard(p, action) {
   const second = p.media?.[1]?.url;
   const { label, name, run: act } = action ?? { label: `Add ${p.name} to cart`, name: 'bag', run: () => addToCart(p) };
-  const btn = el('button', { type: 'button', className: 'card-action', 'aria-label': label, title: label, onclick: () => run(btn, act) }, icon(name));
+  const look = action ? 'card-action' : 'card-action quick';
+  const btn = el('button', { type: 'button', className: look, 'aria-label': label, title: label, onclick: () => run(btn, act) }, icon(name));
   return el('article', { className: 'product-card' },
     el('div', { className: 'product-card-img' },
       el('img', { src: imageFor(p), alt: '', loading: 'lazy' }),
@@ -252,49 +351,46 @@ function ledger(p) {
 
 // ---- Home ----
 
-const photo = (src, alt = '', eager) => el('img', { src: `/store/media/${src}.jpg`, alt, loading: eager ? undefined : 'lazy' });
-
-// A picture with a heading and a way in. The text sits on a dark fade so it reads on any photo.
-const banner = (className, href, src, title, text, action, eager) => el('a', { href, className: `banner ${className}` },
-  photo(src, '', eager),
-  el('div', {}, el('h2', {}, title), text && el('p', {}, text), el('span', { className: 'banner-cta' }, action)));
+const photo = (src, alt = '') => el('img', { src: `/store/media/${src}.jpg`, alt, loading: 'lazy' });
+const count = (n) => `${n} ${n === 1 ? 'piece' : 'pieces'}`;
 
 function hero() {
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const film = el('video', {
-    src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg', muted: true, loop: true, playsInline: true, autoplay: !still, 'aria-hidden': 'true',
-  });
-  const toggle = el('button', { type: 'button', className: 'film-toggle', onclick: () => { if (film.paused) film.play(); else film.pause(); } });
-  const sync = () => { toggle.replaceChildren(icon(film.paused ? 'play' : 'pause')); toggle.setAttribute('aria-label', film.paused ? 'Play film' : 'Pause film'); };
-  film.addEventListener('play', sync);
-  film.addEventListener('pause', sync);
-  sync();
   return el('section', { className: 'hero' },
-    el('div', { className: 'hero-main' }, film,
-      el('div', { className: 'hero-copy' },
-        el('h1', {}, "Gold at today's rate"),
-        el('p', {}, 'Gold and diamond jewellery, with the metal, making, stones and GST shown for every piece.'),
-        el('div', { className: 'hero-actions' },
-          el('a', { href: '#/collections/gold', className: 'btn light on-film' }, 'Shop gold'),
-          el('a', { href: '#/collections/diamond', className: 'btn ghost on-film' }, 'Shop diamonds'))),
-      toggle),
-    banner('hero-side', '#/collections/bridal', 'products/emerald-drops-styled', 'The bridal edit', null, 'Shop bridal', true),
-    banner('hero-side', '#/collections/daily-wear', 'products/pearl-hoops-styled', 'Everyday gold', null, 'Shop daily wear', true));
+    el('video', { src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg', muted: true, loop: true, playsInline: true, 'aria-hidden': 'true' }),
+    el('div', { className: 'hero-copy' },
+      el('h1', {}, el('span', { className: 'line' }, el('span', {}, 'Gold at ')), el('span', { className: 'line' }, el('span', {}, 'today’s rate'))),
+      el('p', {}, 'Gold and diamond jewellery, with the metal, making, stones and GST shown for every piece.'),
+      el('div', { className: 'hero-actions' },
+        el('a', { href: '#/collections/gold', className: 'btn light on-film' }, 'Shop gold'),
+        el('a', { href: '#/collections/diamond', className: 'link on-film' }, 'Shop diamonds'))),
+    el('button', { type: 'button', className: 'film-toggle', onclick: switchMotion }));
 }
 
-
-function shelf(products) {
+const TYPES = [
+  ['Rings', /\b(ring|band)\b/i], ['Earrings', /\b(earrings?|studs|hoops|drops)\b/i],
+  ['Necklaces', /\b(necklace|pendant|chain)\b/i], ['Bangles and bracelets', /\b(bangles?|bracelet)\b/i],
+];
+// The newest pieces, narrowed by the kind of piece.
+function showcase(products) {
+  const newest = [...products].sort((a, b) => b.id - a.id);
+  const kinds = [['New arrivals', newest], ...TYPES.map(([label, word]) => [label, newest.filter((p) => word.test(p.name))])]
+    .filter(([, list]) => list.length);
   const grid = el('div', { className: 'product-grid' });
-  const sets = [['New arrivals', [...products].sort((a, b) => b.id - a.id)], ['Featured', products.filter((p) => p.featured)]].filter(([, list]) => list.length);
-  const tabs = sets.map(([label, list]) => button(label, (e) => show(e.currentTarget, list), 'tab'));
+  const tabs = kinds.map(([label, list]) => button(label, (e) => show(e.currentTarget, list), 'tab'));
   function show(tab, list) {
     tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
     grid.replaceChildren(...list.slice(0, 8).map((p) => productCard(p)));
+    if (grid.isConnected) reveal();
   }
-  show(tabs[0], sets[0][1]);
-  return el('section', { className: 'section', style: { paddingTop: '0' } },
-    el('div', { className: 'shelf-head' }, el('h2', {}, 'From the showcase'), el('div', { className: 'tabs' }, ...tabs)), grid);
+  show(tabs[0], newest);
+  return el('section', { className: 'section' },
+    el('div', { className: 'section-head' }, el('h2', {}, 'From the showcase'), el('div', { className: 'tabs' }, ...tabs)), grid,
+    el('div', { className: 'grid-more' }, el('a', { href: '#/collections/all', className: 'btn outline' }, 'See all jewellery')));
 }
+
+// A photograph with its caption beneath, so nothing covers the piece.
+const feature = (href, src, title, text, action) => el('a', { href, className: 'feature' },
+  el('div', { className: 'frame' }, photo(src)), el('h2', {}, title), el('p', {}, text), el('span', { className: 'feature-cta' }, action));
 
 function ledgerBand(products) {
   // The clearest example has stones as well as metal and making.
@@ -303,7 +399,7 @@ function ledgerBand(products) {
   return el('section', { className: 'ledger-band' }, el('div', { className: 'section ledger-layout' },
     el('div', { className: 'ledger-piece' },
       el('h2', {}, 'See where every rupee goes'),
-      el('p', {}, "Gold moves daily, so our prices do too. Each piece is worked out from today's rate, and you see the working before you buy."),
+      el('p', {}, "Gold moves daily, so our prices do too. Each piece is worked out from today’s rate, and you see the working before you buy."),
       el('figure', {}, el('img', { src: imageFor(p), alt: '', loading: 'lazy' })),
       link(`#/product/${p.slug}`, `View the ${p.name}`)),
     el('div', {}, el('p', { className: 'ledger-total' }, rupees(p.pricing.total_price)), ...ledger(p))));
@@ -312,13 +408,12 @@ function ledgerBand(products) {
 // What the shop does for every order. Each line is true of the site as it works today.
 function assurances() {
   const items = [
-    ['rupee', 'Price shown in full', 'Metal, making, stones and GST', '#/rates'],
-    ['truck', 'Free insured delivery', 'Over ₹10,000 before GST', '#/collections/gold'],
-    ['video', 'Video call or visit', 'See it before you decide', '#/appointment'],
-    ['saving', 'Monthly savings', 'From ₹500, up to 11 months', '#/schemes'],
+    ['Price shown in full', 'Metal, making, stones and GST', '#/rates'],
+    ['Free insured delivery', 'Over ₹10,000 before GST', '#/collections/all'],
+    ['Video call or visit', 'See it before you decide', '#/appointment'],
+    ['Monthly savings', 'From ₹500, up to 11 months', '#/schemes'],
   ];
-  return el('ul', { className: 'assurances' }, ...items.map(([glyph, title, text, href]) =>
-    el('li', {}, el('a', { href }, icon(glyph), el('span', {}, el('b', {}, title), text)))));
+  return el('ul', { className: 'assurances' }, ...items.map(([title, text, href]) => el('li', {}, el('a', { href }, el('b', {}, title), text))));
 }
 
 const TILES = {
@@ -328,144 +423,115 @@ const TILES = {
 function categories(collections) {
   const filled = collections.filter((c) => c.pieces.length);
   if (!filled.length) return null;
-  return el('section', { className: 'section tight' }, el('h2', {}, 'Shop by collection'),
-    el('ul', { className: 'categories' }, ...filled.map((c) => el('li', {}, el('a', { href: `#/collections/${c.slug}` },
-      photo(TILES[c.slug] ?? 'pendant'),
-      el('span', {}, el('b', {}, c.name), `${c.pieces.length} ${c.pieces.length === 1 ? 'piece' : 'pieces'}`))))));
+  return el('section', { className: 'section' }, el('div', { className: 'section-head' }, el('h2', {}, 'Shop by collection')),
+    el('ul', { className: 'tiles' }, ...filled.map((c) => el('li', {}, el('a', { href: `#/collections/${c.slug}` },
+      el('div', { className: 'frame' }, photo(TILES[c.slug] ?? 'pendant')),
+      el('span', {}, el('b', {}, c.name), count(c.pieces.length)))))));
 }
 
-// A row that scrolls sideways by touch, trackpad, keyboard or the two buttons.
-function rail(label, cards) {
-  const track = el('div', { className: 'rail', tabIndex: 0, role: 'group', 'aria-label': label }, ...cards);
-  const step = (way) => () => track.scrollBy({ left: way * track.clientWidth * 0.8 });
-  const back = el('button', { type: 'button', className: 'rail-btn', 'aria-label': 'Show earlier pieces', onclick: step(-1) }, icon('left'));
-  const next = el('button', { type: 'button', className: 'rail-btn', 'aria-label': 'Show more pieces', onclick: step(1) }, icon('right'));
-  const sync = () => {
-    const end = track.scrollWidth - track.clientWidth;
-    back.disabled = track.scrollLeft <= 1;
-    next.disabled = track.scrollLeft >= end - 1;
-    back.parentElement.hidden = end <= 1;
-  };
-  track.addEventListener('scroll', sync, { passive: true });
-  new ResizeObserver(sync).observe(track);
-  return el('div', {}, el('div', { className: 'rail-controls' }, back, next), track);
-}
-
+// Price bands, shared by the home page and the filters on a collection.
+const BANDS = [
+  ['under-50000', 'Under ₹50,000', (v) => v < 5000000],
+  ['50000-150000', '₹50,000 to ₹1,50,000', (v) => v >= 5000000 && v <= 15000000],
+  ['above-150000', 'Above ₹1,50,000', (v) => v > 15000000],
+];
+const bandOf = (p) => BANDS.find(([, , fits]) => fits(p.pricing.total_price))[0];
 function budget(products) {
-  const bands = [
-    ['Under ₹50,000', (v) => v < 5000000],
-    ['₹50,000 to ₹1,50,000', (v) => v >= 5000000 && v <= 15000000],
-    ['Above ₹1,50,000', (v) => v > 15000000],
-  ].map(([label, fits]) => [label, products.filter((p) => fits(p.pricing.total_price)).sort((a, b) => a.pricing.total_price - b.pricing.total_price)])
-    .filter(([, list]) => list.length);
-  if (!bands.length) return null;
-  const holder = el('div');
-  const tabs = bands.map(([label, list]) => button(label, (e) => show(e.currentTarget, label, list), 'chip'));
-  function show(tab, label, list) {
-    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
-    holder.replaceChildren(rail(label, list.map((p) => productCard(p))));
-  }
-  // Open on the fullest range, so the row never starts with a single piece.
-  const first = bands.indexOf(bands.reduce((a, b) => (b[1].length > a[1].length ? b : a)));
-  show(tabs[first], ...bands[first]);
-  return el('section', { className: 'section tight' }, el('h2', {}, 'Shop by budget'),
-    el('div', { className: 'filter-set budget-set' }, ...tabs), holder);
+  const bands = BANDS.map(([key, label]) => [key, label, products.filter((p) => bandOf(p) === key).length]).filter(([, , n]) => n);
+  return el('section', { className: 'section' }, el('div', { className: 'section-head' }, el('h2', {}, 'Shop by budget')),
+    el('ul', { className: 'budget-list' }, ...bands.map(([key, label, n]) => el('li', {},
+      el('a', { href: `#/collections/all?price=${key}` }, el('b', {}, label), el('span', {}, count(n)))))));
 }
 
 function rateStrip() {
   const rows = ['24K', '22K', '18K', '14K'].map((p) => state.rates.find((r) => r.purity === p)).filter(Boolean);
   if (!rows.length) return null;
-  return el('section', { className: 'rate-strip' }, el('div', { className: 'section' },
-    el('h2', {}, "Today's gold rate"),
+  return el('section', { className: 'rate-strip' }, gem(), el('div', { className: 'section' },
+    el('h2', {}, "Today’s gold rate"),
     el('dl', {}, ...rows.map((r) => el('div', {}, el('dt', {}, `${r.purity} a gram`), el('dd', {}, rupees(r.paise_per_gram))))),
     link('#/rates', 'See all rates')));
 }
 
-const TYPES = [
-  ['Rings', /\b(ring|band)\b/i], ['Earrings', /\b(earrings?|studs|hoops|drops)\b/i],
-  ['Necklaces', /\b(necklace|pendant|chain)\b/i], ['Bangles and bracelets', /\b(bangles?|bracelet)\b/i],
-];
-// Every piece on the home page, narrowed by the kind of piece.
-function everyPiece(products) {
-  const kinds = [['All pieces', products], ...TYPES.map(([label, word]) => [label, products.filter((p) => word.test(p.name))])]
-    .filter(([, list]) => list.length);
-  const grid = el('div', { className: 'product-grid' });
-  const tabs = kinds.map(([label, list]) => button(label, (e) => show(e.currentTarget, list), 'chip'));
-  function show(tab, list) {
-    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
-    grid.replaceChildren(...list.map((p) => productCard(p)));
-  }
-  show(tabs[0], products);
-  return el('section', { className: 'section tight' }, el('h2', {}, 'Find your piece'),
-    el('div', { className: 'filter-set budget-set' }, ...tabs), grid);
-}
-
 // A full-width photograph that drifts a little slower than the page.
-const scene = (src, title, text, href, action, side = '') => el('section', { className: `scene ${side}` },
+const scene = (src, title, text, href, action) => el('section', { className: 'scene' },
   photo(src),
   el('div', { className: 'scene-copy' }, el('h2', {}, title), el('p', {}, text),
     el('a', { href, className: 'btn light on-film' }, action)));
 
+const savings = () => el('section', { className: 'section savings' },
+  el('div', {}, el('h2', {}, 'Save a little each month'),
+    el('p', {}, 'From ₹500 a month, for up to 11 months, towards your next piece.'),
+    el('a', { href: '#/schemes', className: 'btn' }, 'Start saving')),
+  el('div', { className: 'savings-art' }, gem()));
+
 async function renderHome() {
-  if (!app.querySelector('.hero')) app.replaceChildren(hero());
+  if (!app.querySelector('.hero')) { app.replaceChildren(hero()); showMotion(); }
   const [{ collections }, { products }] = await Promise.all([api('/api/sf/collections'), api('/api/sf/products')]);
   const withPieces = products.length ? await Promise.all(collections.map(async (c) => (
     { ...c, pieces: (await api(`/api/sf/products?collection=${encodeURIComponent(c.slug)}`)).products }))) : [];
-  app.replaceChildren(...[
-    app.querySelector('.hero') ?? hero(),
+  while (app.lastChild !== app.querySelector('.hero')) app.lastChild.remove();
+  app.append(...[
     assurances(),
     categories(withPieces),
-    products.length ? shelf(products) : null,
-    el('div', { className: 'duo' },
-      banner('', '#/collections/diamond', 'products/diamond-pendant-styled', 'Diamonds, set in gold', 'Rings, pendants and drops.', 'Shop diamonds'),
-      banner('', '#/collections/gold', 'products/bangle-set', 'Bangles to stack', '22K and 18K gold.', 'Shop gold')),
-    budget(products),
+    products.length ? showcase(products) : null,
+    el('section', { className: 'section duet' },
+      feature('#/collections/gold', 'products/bangle-set', 'Bangles to stack', '22K and 18K gold.', 'Shop gold'),
+      feature('#/collections/diamond', 'ear-cuff', 'Diamonds, set in gold', 'Rings, pendants and drops.', 'Shop diamonds')),
+    products.length ? budget(products) : null,
     scene('hero-poster', 'Try it on first', 'Come to the showroom, or see a piece on a video call.', '#/appointment', 'Book a visit'),
-    products.length ? everyPiece(products) : null,
-    rateStrip(),
     ledgerBand(products),
-    scene('bangles', 'Save a little each month', 'From ₹500 a month, for up to 11 months, towards your next piece.', '#/schemes', 'Start saving', 'end'),
+    rateStrip(),
+    savings(),
   ].filter(Boolean));
+  showMotion();
 }
 
 // ---- Collection ----
 
-async function renderCollection(slug = 'gold') {
-  page(el('div', { className: 'page-head' }, el('h1', {}, sentence(slug.replaceAll('-', ' ')))), skeletons());
-  const [{ products }, { collections }] = await Promise.all([api(`/api/sf/products?collection=${encodeURIComponent(slug)}`), api('/api/sf/collections')]);
-  const name = collections.find((c) => c.slug === slug)?.name ?? 'Collection';
+async function renderCollection(slug = 'all', query = new URLSearchParams()) {
+  const all = slug === 'all';
+  page(el('div', { className: 'page-head' }, el('h1', {}, all ? 'All jewellery' : sentence(slug.replaceAll('-', ' ')))), skeletons());
+  const [{ products }, { collections }] = await Promise.all([api(`/api/sf/products${all ? '' : `?collection=${encodeURIComponent(slug)}`}`), api('/api/sf/collections')]);
+  const name = all ? 'All jewellery' : collections.find((c) => c.slug === slug)?.name ?? 'Collection';
   setTitle(name);
   if (!products.length) {
     page(pageHead(name), empty('These pieces are in the showroom', 'Nothing from this collection is online yet. We can show you what we have in person or on a video call.',
-      el('a', { href: '#/appointment', className: 'btn' }, 'Book a visit or video call'), link('#/collections/gold', 'Shop gold')));
+      el('a', { href: '#/appointment', className: 'btn' }, 'Book a visit or video call'), link('#/collections/all', 'See all jewellery')));
     return;
   }
 
-  const active = { purity: null, metal: null };
+  const filters = [
+    ['metal', 'Metal', (p) => p.metal, [...new Set(products.map((p) => p.metal))].map((v) => [v, sentence(v)])],
+    ['purity', 'Purity', (p) => p.purity, [...new Set(products.map((p) => p.purity))].map((v) => [v, v])],
+    ['price', 'Price', bandOf, BANDS.filter(([key]) => products.some((p) => bandOf(p) === key))],
+  ].filter(([, , , choices]) => choices.length > 1); // only offer choices that would change what is on the page
+  const asked = query.get('price');
+  const active = { price: filters.some(([key, , , choices]) => key === 'price' && choices.some(([v]) => v === asked)) ? asked : null };
   let order = 'featured';
   const grid = el('div', { className: 'product-grid' });
-  const count = el('span', { className: 'quiet', role: 'status' });
-  // Only offer choices that would change what is on the page.
-  const chips = ['metal', 'purity'].flatMap((key) => {
-    const values = [...new Set(products.map((p) => p[key]))];
-    return values.length < 2 ? [] : values.map((v) => {
-      const chip = button(sentence(v), () => { active[key] = active[key] === v ? null : v; draw(); }, 'chip');
-      return { key, v, chip };
-    });
-  });
+  const found = el('span', { className: 'quiet', role: 'status' });
+  const tabs = [];
+  const groups = filters.map(([key, label, , choices]) => el('div', { className: 'tabs', role: 'group', 'aria-label': label }, ...choices.map(([v, text]) => {
+    const tab = button(text, () => { active[key] = active[key] === v ? null : v; draw(); }, 'tab');
+    tabs.push([key, v, tab]);
+    return tab;
+  })));
+  const clear = () => { filters.forEach(([key]) => { active[key] = null; }); draw(); tabs[0]?.[2].focus(); };
   function draw() {
-    chips.forEach(({ key, v, chip }) => chip.setAttribute('aria-pressed', String(active[key] === v)));
-    const list = products.filter((p) => Object.entries(active).every(([k, v]) => !v || p[k] === v));
+    tabs.forEach(([key, v, tab]) => tab.setAttribute('aria-pressed', String(active[key] === v)));
+    const list = products.filter((p) => filters.every(([key, , of]) => !active[key] || of(p) === active[key]));
     if (order !== 'featured') list.sort((a, b) => (a.pricing.total_price - b.pricing.total_price) * (order === 'low' ? 1 : -1));
-    count.textContent = `${list.length} ${list.length === 1 ? 'piece' : 'pieces'}`;
-    grid.replaceChildren(...(list.length ? list.map((p) => productCard(p)) : [el('p', { className: 'quiet' }, 'No piece matches both choices. Turn one off to see more.')]));
+    found.textContent = count(list.length);
+    grid.replaceChildren(...(list.length ? list.map((p) => productCard(p))
+      : [empty('No piece matches all of these', 'Clear the filters to see every piece here.', button('Clear filters', clear))]));
   }
   draw();
   page(pageHead(name),
     el('div', { className: 'toolbar' },
-      el('div', { className: 'filter-set', role: 'group', 'aria-label': 'Filter' }, ...chips.map((c) => c.chip), count),
-      el('label', { className: 'sort' }, 'Sort by', el('select', { onchange: (e) => { order = e.target.value; draw(); } },
-        el('option', { value: 'featured' }, 'Featured'), el('option', { value: 'low' }, 'Price, low to high'), el('option', { value: 'high' }, 'Price, high to low')))),
+      el('div', { className: 'filter-set' }, ...groups),
+      el('div', { className: 'toolbar-end' }, found,
+        el('label', { className: 'sort' }, 'Sort by', el('select', { onchange: (e) => { order = e.target.value; draw(); } },
+          el('option', { value: 'featured' }, 'Featured'), el('option', { value: 'low' }, 'Price, low to high'), el('option', { value: 'high' }, 'Price, high to low'))))),
     grid);
 }
 
@@ -503,7 +569,7 @@ async function renderProduct(slug) {
   ];
   const thumbs = views.map(({ thumb, label, view }, i) => el('button', {
     type: 'button', 'aria-label': label, 'aria-pressed': String(i === 0),
-    onclick: (e) => { main.replaceChildren(view()); thumbs.forEach((t) => t.setAttribute('aria-pressed', String(t === e.currentTarget))); },
+    onclick: (e) => { main.classList.add('swapped'); main.replaceChildren(view()); thumbs.forEach((t) => t.setAttribute('aria-pressed', String(t === e.currentTarget))); },
   }, thumb));
 
   const add = button('Add to cart', () => run(add, () => addToCart(p)));
@@ -530,7 +596,7 @@ async function renderProduct(slug) {
       el('h1', {}, p.name),
       el('p', { className: 'quiet' }, p.short_desc || purityLine(p)),
       el('p', { className: 'product-price' }, rupees(p.pricing.total_price)),
-      el('p', { className: 'quiet' }, "Includes GST, at today's rate"),
+      el('p', { className: 'quiet' }, "Includes GST, at today’s rate"),
       el('div', { className: 'detail-actions' }, add, save),
       link('#/appointment', 'See it in person or on a video call'),
       disclosure('How this price is worked out', true, ...ledger(p)),
@@ -544,12 +610,12 @@ async function renderProduct(slug) {
 
 async function renderRates() {
   await refreshRates();
-  page(pageHead("Today's rates", 'The rate for the metal alone. Making, stones and 3% GST are added for each piece and shown on its page.'),
+  page(pageHead("Today’s rates", 'The rate for the metal alone. Making, stones and 3% GST are added for each piece and shown on its page.'),
     state.rates.length
       ? el('dl', { className: 'rates-table' }, ...state.rates.map((r) => el('div', {},
         el('dt', {}, r.purity, el('small', {}, /^S/.test(r.purity) ? 'Silver' : 'Gold')),
         el('dd', {}, rupees(r.paise_per_gram), el('small', {}, ' a gram')))))
-      : empty("Today's rates are not set yet", 'Please check back shortly, or call the showroom.'));
+      : empty("Today’s rates are not set yet", 'Please check back shortly, or call the showroom.'));
 }
 
 // ---- Cart and checkout ----
@@ -561,8 +627,7 @@ function totals(fulfillment) {
   return { base: sum('base_price'), gst: sum('gst'), delivery, total: sum('total_price') + delivery };
 }
 
-function summary(rows, fulfillment, ...footer) {
-  const t = totals(fulfillment);
+function summary(rows, fulfillment, t, ...footer) {
   const row = (k, v, className) => el('div', { className }, el('dt', {}, k), el('dd', {}, v));
   return el('aside', { className: 'summary' }, el('h2', {}, 'Order summary'),
     el('dl', {}, ...rows.map(([k, v]) => row(k, v)), row('GST at 3%', rupees(t.gst)), fulfillment === 'pickup' ? row('Pick up', 'Free') : row('Insured delivery', t.delivery ? rupees(t.delivery) : 'Free'), row('Total', rupees(t.total), 'total')),
@@ -597,9 +662,9 @@ async function renderCart() {
           remove),
         el('p', { className: 'cart-item-price' }, rupees(i.pricing.total_price * i.quantity)));
     })),
-    summary([['Pieces before GST', rupees(totals().base)]], 'ship',
+    summary([['Pieces before GST', rupees(totals().base)]], 'ship', totals('ship'),
       el('a', { href: '#/checkout', className: 'btn wide' }, 'Go to checkout'),
-      el('p', {}, "Prices follow today's gold rate until you pay."))));
+      el('p', {}, "Prices follow today’s gold rate until you pay."))));
 }
 
 const choice = (name, value, title, detail, checked, onchange) => el('label', { className: 'choice' },
@@ -615,7 +680,35 @@ async function renderCheckout() {
   const pan = field('PAN', { maxLength: 10, autocomplete: 'off' }, {
     hint: 'Needed by law for orders of ₹2,00,000 or more.', check: (v) => (/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(v) ? '' : 'Enter your PAN, such as ABCDE1234F'),
   });
-  const needsPan = () => !state.shop.demo && totals(fulfillment).total >= 20000000 && !c.has_pan;
+  // With a coupon the server works out the price; without one the page adds up the cart.
+  let quote = null;
+  const due = () => {
+    if (!quote) return totals(fulfillment);
+    const q = quote[fulfillment];
+    return { base: q.subtotal, gst: q.gst, delivery: q.shipping, total: q.total };
+  };
+  const coupon = field('Coupon code', { maxLength: 30, autocomplete: 'off', autocapitalize: 'characters' });
+  const apply = button('Apply', () => useCoupon(), 'btn outline');
+  const useCoupon = async () => {
+    if (!coupon.value) { coupon.setError('Enter a code first'); coupon.input.focus(); return; }
+    apply.disabled = true;
+    try {
+      quote = await api('/api/sf/checkout/quote', { couponCode: coupon.value });
+      draw();
+      dropCoupon.focus();
+    } catch (e) {
+      coupon.setError(e.message);
+    } finally {
+      apply.disabled = false;
+    }
+  };
+  coupon.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); useCoupon(); } });
+  const dropCoupon = button('Remove coupon', () => { quote = null; coupon.input.value = ''; draw(); coupon.input.focus(); }, 'link');
+  const couponBox = () => {
+    if (quote) return el('div', { className: 'coupon', role: 'status' }, el('p', {}, `${quote.code} is applied.`), dropCoupon);
+    return state.shop.coupons ? el('div', { className: 'coupon' }, coupon.node, apply) : null;
+  };
+  const needsPan = () => !state.shop.demo && due().total >= 20000000 && !c.has_pan;
   const f = {
     ship_name: field('Full name', { value: c.name ?? '', autocomplete: 'name' }, { check: required('Enter the name for this order') }),
     ship_phone: field('Mobile number', { value: c.phone?.startsWith('demo-') ? '' : c.phone ?? '', type: 'tel', autocomplete: 'tel' }, { check: isPhone }),
@@ -643,7 +736,7 @@ async function renderCheckout() {
     pay.disabled = true;
     try {
       const values = Object.fromEntries(Object.entries(wanted()).map(([k, x]) => [k, x.value]));
-      const order = await api('/api/sf/checkout/init', { fulfillment, ...values });
+      const order = await api('/api/sf/checkout/init', { fulfillment, ...values, couponCode: quote?.code });
       if (values.pan) c.has_pan = true;
       const finish = async (paid) => {
         await api('/api/sf/checkout/confirm', { orderId: order.orderId, ...paid });
@@ -669,11 +762,12 @@ async function renderCheckout() {
     addressTitle.textContent = fulfillment === 'pickup' ? 'Who will collect it?' : 'Your address';
     pan.node.hidden = !needsPan();
     const rows = state.cart.map((i) => [i.quantity > 1 ? `${i.name}, ${i.quantity}` : i.name, rupees(i.pricing.base_price * i.quantity)]);
+    if (quote) rows.push([`Coupon ${quote.code}`, quote.kind === 'free_shipping' ? 'Free delivery' : `−${rupees(quote[fulfillment].couponDiscount)}`]);
     order.replaceChildren(state.shop.demo
-      ? summary(rows, fulfillment, error, pay, el('p', {}, 'Trial order: no payment is taken and nothing will be sent. Use made-up details.'))
+      ? summary(rows, fulfillment, due(), couponBox(), error, pay, el('p', {}, 'Trial order: no payment is taken and nothing will be sent. Use made-up details.'))
       : state.shop.online_payment
-      ? summary(rows, fulfillment, error, pay, el('p', {}, 'You pay through Razorpay. The final amount is confirmed there.'))
-      : summary(rows, fulfillment, el('p', { className: 'form-error' }, 'Online payment is not open yet.'),
+      ? summary(rows, fulfillment, due(), couponBox(), error, pay, el('p', {}, 'You pay through Razorpay. The final amount is confirmed there.'))
+      : summary(rows, fulfillment, due(), el('p', { className: 'form-error' }, 'Online payment is not open yet.'),
         el('p', {}, `To buy these pieces, ${state.shop.shop_phone ? `call ${state.shop.shop_phone} or ` : ''}book a visit. Your cart will be kept.`),
         el('a', { href: '#/appointment', className: 'btn wide' }, 'Book a visit or video call')));
   };

@@ -7,6 +7,7 @@ import { newBill, bills, estimates, customers } from './views/sales.js';
 import { stock, stockCheck, rates } from './views/stock.js';
 import { orders, repairs, karigars, schemes, loans } from './views/services.js';
 import { storeProducts, storeOrders } from './views/store.js';
+import { bookings, coupons, onlineSchemes } from './views/bookings.js';
 import { purchases, accounts, staff, reports, settings } from './views/office.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +18,8 @@ const MENU = [
   ['Stock', [['stock', 'Items', stock], ['check', 'Stock check', stockCheck], ['rates', 'Metal rates', rates]]],
   ['Services', [['orders', 'Customer orders', orders], ['repairs', 'Repairs', repairs],
     ['karigars', 'Karigars', karigars], ['schemes', 'Savings schemes', schemes], ['loans', 'Gold loans', loans, true]]],
-  ['Online store', [['store', 'Store products', storeProducts, true], ['weborders', 'Online orders', storeOrders, true]]],
+  ['Online store', [['store', 'Store products', storeProducts, true], ['weborders', 'Online orders', storeOrders, true],
+    ['bookings', 'Bookings', bookings, true], ['coupons', 'Coupons', coupons, true], ['webschemes', 'Online savings', onlineSchemes, true]]],
   ['Back office', [['purchases', 'Purchases', purchases, true], ['accounts', 'Cash and bank', accounts, true],
     ['staff', 'Staff and payroll', staff, true], ['reports', 'Reports', reports, true],
     ['settings', 'Settings', settings, true]]],
@@ -66,8 +68,10 @@ async function render() {
   document.querySelectorAll('dialog').forEach((d) => d.close());
   $('shell').classList.remove('menu-open');
   for (const link of $('nav').querySelectorAll('a')) {
-    if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
+    if (link.hash === `#${name}`) {
+      link.setAttribute('aria-current', 'page');
+      link.scrollIntoView({ block: 'nearest' }); // the menu can be longer than the window
+    } else link.removeAttribute('aria-current');
   }
   show(el('div', { className: 'loading', role: 'status', 'aria-label': 'Loading' }, el('i'), el('i'), el('i')));
   window.scrollTo(0, 0);
