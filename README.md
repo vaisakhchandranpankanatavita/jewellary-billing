@@ -8,7 +8,7 @@ Billing and back office for a jewellery shop. Needs Node.js 24 or newer. There a
 npm run demo
 ```
 
-Open http://127.0.0.1:3001. The sign-in screen shows an admin login and a counter staff login; press **Sign in**.
+Open http://127.0.0.1:3001. On the sign-in screen, press **Sign in as admin** or **Sign in as counter staff**.
 The logins are defined in `src/demo/seed.js`.
 
 Demo mode uses its own database (`data/demo.db`), listens on this computer only and is filled with made-up sample data.

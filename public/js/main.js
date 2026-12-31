@@ -79,7 +79,6 @@ async function boot() {
   state.user = session.user;
   $('shell').hidden = !state.user;
   if (!state.user) { authScreen({ setup: session.needsSetup, demoLogins: session.demoLogins, onSignedIn: boot }); return; }
-  $('auth').replaceChildren();
   const shop = await api('/api/settings');
   $('shopname').textContent = shop.shop_name || 'Jewellery Billing';
   $('who').replaceChildren(el('b', {}, state.user.username), el('small', {}, state.user.role));
