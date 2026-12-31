@@ -416,6 +416,7 @@ progress::-moz-progress-bar { background: var(--garnet); }
 .scene { position: relative; overflow: clip; display: flex; align-items: center; min-height: clamp(380px, 60vh, 560px); padding-inline: var(--edge); background: var(--ink); color: #fff; }
 .scene img { position: absolute; left: 0; top: -15%; max-width: none; width: 116%; height: 130%; object-fit: cover; }
 .scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to right, rgba(18, 18, 21, .88), rgba(18, 18, 21, .5) 55%, rgba(18, 18, 21, .2)); }
+.scene.person img { object-position: 74% 12%; } /* her face and the earring stay in view on a narrow screen */
 .scene.end { justify-content: flex-end; }
 .scene.end::after { transform: scaleX(-1); }
 .scene-copy { position: relative; z-index: 1; display: grid; justify-items: start; gap: 18px; width: min(520px, 100%); }
@@ -563,6 +564,7 @@ progress::-moz-progress-bar { background: var(--garnet); }
   .banner > div:last-child { padding: 16px 12px; }
   .duo { grid-template-columns: minmax(0, 1fr); }
   .scene::after { background: rgba(18, 18, 21, .6); }
+  .scene.person { align-items: flex-end; padding-bottom: 28px; } /* below the earring */
 
   .assurances { margin-top: 8px; gap: 0 12px; padding-block: 8px; }
   .assurances a { gap: 10px; padding: 12px 0; align-items: flex-start; }

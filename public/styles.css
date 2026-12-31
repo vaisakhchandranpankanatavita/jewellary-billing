@@ -487,7 +487,10 @@ button.jump { display: none; }
    The stone is barely visible on purpose: it is felt as a slow change of light, not looked at. ---- */
 .auth { --edge: 1.375rem; --accent: #F2F4F7; --accent-hover: #FFFFFF; --danger: #FFA198; --warn-text: #E3C478; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--canvas) 55%, var(--wash)), var(--canvas) 70%); overflow: hidden; }
 .auth .brand { color: var(--stone-title); padding: var(--s5) var(--edge) 0; position: relative; z-index: 1; }
-.auth-stage { position: relative; display: grid; place-items: center; padding: var(--s6) var(--edge); }
+.auth-stage { position: relative; display: grid; place-items: center; gap: var(--s7); padding: var(--s6) var(--edge); }
+.auth-form { position: relative; width: min(20rem, 100%); }
+.auth-demo { position: relative; display: block; width: 100%; max-width: 46rem; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: var(--radius); background: var(--canvas); }
+@media (min-width: 1000px) { .auth-stage { grid-template-columns: 20rem minmax(0, 46rem); justify-content: center; gap: var(--s8); } }
 
 /* The table facet is 44% of the stone's width, so at 74rem the form fits inside it at every angle. */
 .stone { position: absolute; top: 50%; left: 50%; width: max(74rem, 78vmax); aspect-ratio: 1; translate: -50% -50%; }

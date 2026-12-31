@@ -544,7 +544,7 @@ async function renderHome() {
       banner('', '#/collections/diamond', 'products/diamond-pendant-styled', 'Diamonds, set in gold', 'Rings, pendants and drops.', 'Shop diamonds'),
       banner('', '#/collections/gold', 'products/bangle-set', 'Bangles to stack', '22K and 18K gold.', 'Shop gold')),
     products.length ? budget(products) : null,
-    scene('hero-poster', 'Try it on first', 'Come to the showroom, or see a piece on a video call.', '#/appointment', 'Book a visit'),
+    scene('try-on', 'Try it on first', 'Come to the showroom, or see a piece on a video call.', '#/appointment', 'Book a visit', 'person'),
     products.length ? everyPiece(products) : null,
     rateStrip(),
     ledgerBand(products),

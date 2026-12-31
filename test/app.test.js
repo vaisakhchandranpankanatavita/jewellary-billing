@@ -37,6 +37,22 @@ test('secure cookie option marks sign-in cookies Secure', async (t) => {
   assert.match(response.headers.get('set-cookie'), /; Secure(?:;|$)/);
 });
 
+test('videos can be sent in parts, which iPhones need to play them', async (t) => {
+  const server = createApp(openDb(':memory:'));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const get = (range) => fetch(`http://127.0.0.1:${server.address().port}/media/billing-demo.mp4`, { headers: range ? { range } : {} });
+
+  const whole = Buffer.from(await (await get()).arrayBuffer());
+  const first = await get('bytes=0-1');
+  assert.equal(first.status, 206);
+  assert.equal(first.headers.get('content-range'), `bytes 0-1/${whole.length}`);
+  assert.equal((await first.arrayBuffer()).byteLength, 2);
+  const rest = await get('bytes=100-');
+  assert.deepEqual(Buffer.from(await rest.arrayBuffer()), whole.subarray(100));
+  assert.equal((await get(`bytes=${whole.length}-`)).status, 200);
+});
+
 test('the whole shop flow keeps balanced, permanent books', async (t) => {
   const db = openDb(':memory:');
   let clock = new Date('2026-12-01T10:00:00Z');

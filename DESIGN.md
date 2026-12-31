@@ -83,7 +83,7 @@ fixed colour in a rule: add a token. Body text is 16px (`--size-body`), weights 
 | Summary card | `form.ticket` | pieces, customer, payment, total, save |
 | Job board | `board()`, `viewSwitch()` | orders and repairs |
 | Quick search | `openPalette()` | Ctrl K |
-| Sign-in | `authScreen()` in `views/login.js` | dark page, one 20rem form inside the table facet of a very large, faint cut stone. The stone turns once in 4 minutes and its facets gleam; this is the one decorative loop in the app, so it has a pause button and is still for reduced motion |
+| Sign-in | `authScreen()` in `views/login.js` | dark page, a 20rem form beside a silent demo video (under it below 1000px; its poster and controls stay when motion is off), the form inside the table facet of a very large, faint cut stone. The stone turns once in 4 minutes and its facets gleam; this is the one decorative loop in the app. The pause button stops it and the video, and both are still for reduced motion |
 | Notice, empty state | `.notice`, `emptyState()` | |
 
 Shortcuts: **Ctrl K** quick search, **F2** new bill, **F9** save bill. `go(route, 'new')` opens a screen with its

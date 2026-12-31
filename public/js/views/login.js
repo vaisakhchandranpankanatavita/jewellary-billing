@@ -105,7 +105,10 @@ export function authScreen({ setup, demoLogins = [], onSignedIn }) {
 
   const brand = el('div', { className: 'brand' },
     el('img', { className: 'brand-mark', src: '/img/logo-mark.png', alt: '' }), el('span', {}, 'Jewellery Billing'));
-  const stage = el('div', { className: 'auth-stage' }, gem.node, form);
+  // Starts silent, because browsers only let a page start a video on its own without sound. The controls turn it on.
+  const demo = el('video', { className: 'auth-demo', src: '/media/billing-demo.mp4', poster: '/media/billing-demo.jpg', muted: true, loop: true,
+    playsInline: true, controls: true, preload: 'metadata', 'aria-label': 'Demo: a jewellery bill is made and sent to the customer’s phone' });
+  const stage = el('div', { className: 'auth-stage' }, el('div', { className: 'auth-form' }, gem.node, form), demo);
   const foot = el('div', { className: 'auth-foot' });
   const status = el('p', { className: 'auth-status', role: 'status' });
   const page = el('div', { className: 'auth' }, brand, stage, foot, status);
@@ -114,6 +117,7 @@ export function authScreen({ setup, demoLogins = [], onSignedIn }) {
   const pause = el('button', { type: 'button', className: 'auth-pause' });
   const setMoving = (moving) => {
     page.classList.toggle('is-paused', !moving);
+    if (moving && !still()) demo.play().catch(() => {}); else demo.pause(); // a browser may refuse; the still picture and controls remain
     pause.title = moving ? 'Pause background' : 'Play background';
     pause.setAttribute('aria-label', pause.title);
     pause.replaceChildren(icon(moving ? 'pause' : 'play'));
@@ -134,7 +138,7 @@ export function authScreen({ setup, demoLogins = [], onSignedIn }) {
 
   // The form fades, the shop loads behind the page, then the page fades to reveal it. Nothing moves.
   async function enter() {
-    const parts = [brand, form, foot];
+    const parts = [brand, form, demo, foot];
     page.style.top = `${-window.scrollY}px`;
     page.style.width = `${page.offsetWidth}px`; // a scrollbar appearing behind must not nudge the page
     page.classList.add('is-leaving');

@@ -107,8 +107,16 @@ export function createApp(db, {
       const file = req.method === 'GET' ? files.get(url.pathname) : null;
       if (file) {
         const content = await readFile(file);
-        res.writeHead(200, { 'Content-Type': TYPES[extname(file)] });
-        return res.end(content);
+        const headers = { 'Content-Type': TYPES[extname(file)], 'Accept-Ranges': 'bytes' };
+        // iPhones and iPads only play a video that can be sent in parts.
+        const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '') ?? [];
+        if (from === undefined || Number(from) >= content.length || (to && Number(to) < Number(from))) {
+          res.writeHead(200, headers);
+          return res.end(content);
+        }
+        const part = content.subarray(Number(from), to ? Number(to) + 1 : undefined);
+        res.writeHead(206, { ...headers, 'Content-Range': `bytes ${from}-${Number(from) + part.length - 1}/${content.length}` });
+        return res.end(part);
       }
       let match;
       const found = routes.find((r) => r.method === req.method && (match = url.pathname.match(r.pattern)));
