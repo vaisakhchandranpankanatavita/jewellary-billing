@@ -35,8 +35,14 @@ const ICON = {
   heart: '<path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1z"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  left: '<path d="m15 5-7 7 7 7"/>',
+  right: '<path d="m9 5 7 7-7 7"/>',
   pause: '<path d="M9 6v12M15 6v12"/>',
   play: '<path d="m9 6 9 6-9 6z"/>',
+  rupee: '<path d="M7 5h10M7 9h10M14.5 19 7 12.5h3.5a4 4 0 0 0 0-7.5"/>',
+  truck: '<path d="M3 6h11v10H3zM14 9h4l3 3.5V16h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+  video: '<path d="M3 6.5h12v11H3zM15 10.5l6-3.5v10l-6-3.5"/>',
+  saving: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
 };
 const icon = (name) => {
   const box = document.createElement('template');
@@ -59,18 +65,43 @@ const gem = (() => {
   return () => box.content.firstChild.cloneNode(true);
 })();
 
-// Small cut stones, seen from the side, that drift up behind every page.
-// Each is [left %, size px, seconds to cross, how far along it starts, sideways px].
-document.body.prepend(el('div', { id: 'drift', 'aria-hidden': 'true' }, ...[
-  [5, 34, 52, .12, 30], [88, 26, 44, .3, -24], [46, 20, 60, .52, 36], [71, 40, 56, .7, -30], [22, 24, 48, .86, 20], [94, 32, 62, .94, -36],
-  [13, 20, 58, .44, 28], [60, 28, 50, .05, -20], [35, 38, 64, .24, 24], [79, 18, 46, .6, 30], [2, 26, 54, .78, 18], [53, 22, 66, .38, -28],
-].map(([left, size, time, from, side]) => {
+// Four small cut stones, seen from the side, that rise slowly and evenly behind every page.
+// Each is [left %, size px, seconds to cross, how far along it starts].
+const drift = () => el('div', { className: 'drift', 'aria-hidden': 'true' }, ...[
+  [7, 26, 96, .15], [91, 30, 110, .45], [38, 20, 120, .7], [66, 22, 104, .9],
+].map(([left, size, time, from]) => {
   const box = document.createElement('template');
-  box.innerHTML = '<svg viewBox="0 0 24 24"><path class="light" d="M9 9h6l-3 12z"/><path d="M6 3h12l4 6-10 12L2 9zM2 9h20M6 3l3 6 3-6 3 6 3-6M9 9l3 12 3-12"/></svg>';
+  box.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9zM2 9h20M6 3l3 6 3-6 3 6 3-6M9 9l3 12 3-12"/></svg>';
   const stone = box.content.firstChild;
-  for (const [name, value] of Object.entries({ '--left': `${left}%`, '--size': `${size}px`, '--time': `${time}s`, '--from': `${-time * from}s`, '--side': `${side}px` })) stone.style.setProperty(name, value);
+  for (const [name, value] of Object.entries({ '--left': `${left}%`, '--size': `${size}px`, '--time': `${time}s`, '--from': `${-time * from}s` })) stone.style.setProperty(name, value);
   return stone;
-})));
+}));
+document.body.prepend(drift());
+
+// Where the stones catch the light in our own photographs, as [left %, top %].
+// Any other photo has none. Smaller stones get a smaller flash.
+const GLINT_SIZE = { 'diamond-pendant': .4, 'diamond-pendant-styled': .5, 'solitaire-ring-styled': .7, 'eternity-band': .6, 'tennis-bracelet': .55, 'emerald-drops': .7, 'emerald-drops-styled': .7, 'sapphire-halo-ring': .7, 'ruby-teardrop': .55 };
+const GLINTS = {
+  'solitaire-ring': [[45.3, 23.5], [51, 31], [36.5, 30], [41, 17]], 'solitaire-ring-styled': [[33, 53], [40, 54], [37, 61]],
+  'diamond-pendant': [[50.5, 87]], 'diamond-pendant-styled': [[34.5, 65.5]],
+  'sapphire-halo-ring': [[46.3, 42.5], [54.3, 31], [40.3, 24], [31.8, 35]],
+  'emerald-drops': [[43.5, 66.8], [25.5, 66.8], [72, 65], [61.8, 81]], 'emerald-drops-styled': [[38, 48.3], [31.5, 52], [51.5, 65.5], [56.3, 59.5]],
+  'ruby-teardrop': [[56.8, 62], [43, 62]], 'eternity-band': [[28.5, 67.8], [29, 48], [52, 84.8], [60.3, 18]], 'tennis-bracelet': [[63.7, 64], [21.8, 54.3], [88, 53.5]],
+};
+// Uneven timing, size and brightness, so no two stones flash together: [seconds, share of the cycle to start at, size %, brightness].
+const FLASHES = [[6.1, .2, 19, 1], [8.3, .65, 14, .85], [7.2, .9, 16, .95], [9.7, .4, 13, .8]];
+function sparkle(url) {
+  const name = url.split('/').pop().replace('.jpg', '');
+  const spots = GLINTS[name];
+  if (!spots) return null;
+  const shift = Math.random();
+  return el('div', { className: 'sparkle', 'aria-hidden': 'true' }, el('div', {}, ...spots.map(([left, top], i) => {
+    const [time, from, size, light] = FLASHES[i];
+    const flash = el('i');
+    for (const [prop, value] of Object.entries({ left: `${left}%`, top: `${top}%`, width: `${size * (GLINT_SIZE[name] ?? 1)}%`, '--time': `${time}s`, '--from': `${-time * ((from + shift) % 1)}s`, '--light': light })) flash.style.setProperty(prop, value);
+    return flash;
+  })));
+}
 
 const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const dateStr = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -230,16 +261,23 @@ async function route() {
     page(empty('This page did not load', 'Check your connection, then try again.', button('Try again', route)));
   }
 }
-$('site-footer').prepend(gem());
 $('footer-year').textContent = new Date().getFullYear();
 $('to-top').addEventListener('click', () => window.scrollTo({ top: 0 }));
 
 // ---- Movement ----
 
+// The footer lies under water. It loads only when someone gets near it, and holds still during payment.
+new IntersectionObserver(([{ isIntersecting }], watch) => {
+  if (!isIntersecting) return;
+  watch.disconnect();
+  import('/store/water.js').then(({ water }) => water($('site-footer'), '/store/media/products/emerald-drops-styled.jpg', () => still || !!document.querySelector('.split')))
+    .catch(() => {}); // the photograph is already there
+}, { rootMargin: '600px' }).observe($('site-footer'));
+
 // Text rises and photographs open as they are scrolled to, once each. The styles hold every
 // piece at its first frame until it gets "in"; without them, or with less motion, it is simply there.
-const RISE = '.section-head, .assurances li, .budget-list li, .ledger-layout > *, .savings > :first-child, .savings-art, .scene-copy > *, .rate-strip .section > *, .toolbar, .product-info > *, .rates-table > div, .cart-item, .summary, .empty';
-const UNVEIL = '.product-card, .tiles li, .feature';
+const RISE = '.section.tight > h2, .shelf-head, .filter-set, .assurances li, .ledger-layout > *, .scene-copy > *, .rate-strip .section > *, .toolbar, .product-info > *, .rates-table > div, .cart-item, .summary, .empty';
+const UNVEIL = '.product-card, .categories li, .banner';
 const seen = new IntersectionObserver((entries) => {
   for (const { isIntersecting, target } of entries) {
     if (!isIntersecting) continue;
@@ -317,12 +355,11 @@ async function addToCart(p) {
 function productCard(p, action) {
   const second = p.media?.[1]?.url;
   const { label, name, run: act } = action ?? { label: `Add ${p.name} to cart`, name: 'bag', run: () => addToCart(p) };
-  const look = action ? 'card-action' : 'card-action quick';
-  const btn = el('button', { type: 'button', className: look, 'aria-label': label, title: label, onclick: () => run(btn, act) }, icon(name));
+  const btn = el('button', { type: 'button', className: 'card-action', 'aria-label': label, title: label, onclick: () => run(btn, act) }, icon(name));
   return el('article', { className: 'product-card' },
     el('div', { className: 'product-card-img' },
       el('img', { src: imageFor(p), alt: '', loading: 'lazy' }),
-      second && el('img', { src: second, alt: '', className: 'img-alt', loading: 'lazy' })),
+      second && el('img', { src: second, alt: '', className: 'img-alt', loading: 'lazy' }), sparkle(imageFor(p))),
     el('div', { className: 'product-card-body' },
       el('h3', {}, el('a', { href: `#/product/${p.slug}` }, p.name)),
       el('p', { className: 'quiet' }, purityLine(p)),
@@ -351,46 +388,44 @@ function ledger(p) {
 
 // ---- Home ----
 
-const photo = (src, alt = '') => el('img', { src: `/store/media/${src}.jpg`, alt, loading: 'lazy' });
+const photo = (src, alt = '', eager) => el('img', { src: `/store/media/${src}.jpg`, alt, loading: eager ? undefined : 'lazy' });
 const count = (n) => `${n} ${n === 1 ? 'piece' : 'pieces'}`;
+
+// A picture with a heading and a way in. The text sits on a dark fade so it reads on any photo.
+const banner = (className, href, src, title, text, action, eager) => el('a', { href, className: `banner ${className}` },
+  photo(src, '', eager), sparkle(src),
+  el('div', {}, el('h2', {}, title), text && el('p', {}, text), el('span', { className: 'banner-cta' }, action)));
 
 function hero() {
   return el('section', { className: 'hero' },
-    el('video', { src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg', muted: true, loop: true, playsInline: true, 'aria-hidden': 'true' }),
-    el('div', { className: 'hero-copy' },
-      el('h1', {}, el('span', { className: 'line' }, el('span', {}, 'Gold at ')), el('span', { className: 'line' }, el('span', {}, 'today’s rate'))),
-      el('p', {}, 'Gold and diamond jewellery, with the metal, making, stones and GST shown for every piece.'),
-      el('div', { className: 'hero-actions' },
-        el('a', { href: '#/collections/gold', className: 'btn light on-film' }, 'Shop gold'),
-        el('a', { href: '#/collections/diamond', className: 'link on-film' }, 'Shop diamonds'))),
-    el('button', { type: 'button', className: 'film-toggle', onclick: switchMotion }));
+    el('div', { className: 'hero-main' },
+      el('video', { src: '/store/media/hero.mp4', poster: '/store/media/hero-poster.jpg', muted: true, loop: true, playsInline: true, 'aria-hidden': 'true' }),
+      el('div', { className: 'hero-copy' },
+        el('h1', {}, el('span', { className: 'line' }, el('span', {}, 'Gold at ')), el('span', { className: 'line' }, el('span', {}, 'today’s rate'))),
+        el('p', {}, 'Gold and diamond jewellery, with the metal, making, stones and GST shown for every piece.'),
+        el('div', { className: 'hero-actions' },
+          el('a', { href: '#/collections/gold', className: 'btn light on-film' }, 'Shop gold'),
+          el('a', { href: '#/collections/diamond', className: 'btn ghost on-film' }, 'Shop diamonds'))),
+      el('button', { type: 'button', className: 'film-toggle', onclick: switchMotion })),
+    banner('hero-side', '#/collections/bridal', 'products/emerald-drops-styled', 'The bridal edit', null, 'Shop bridal', true),
+    banner('hero-side', '#/collections/daily-wear', 'products/pearl-hoops-styled', 'Everyday gold', null, 'Shop daily wear', true));
 }
 
-const TYPES = [
-  ['Rings', /\b(ring|band)\b/i], ['Earrings', /\b(earrings?|studs|hoops|drops)\b/i],
-  ['Necklaces', /\b(necklace|pendant|chain)\b/i], ['Bangles and bracelets', /\b(bangles?|bracelet)\b/i],
-];
-// The newest pieces, narrowed by the kind of piece.
-function showcase(products) {
-  const newest = [...products].sort((a, b) => b.id - a.id);
-  const kinds = [['New arrivals', newest], ...TYPES.map(([label, word]) => [label, newest.filter((p) => word.test(p.name))])]
-    .filter(([, list]) => list.length);
+// Buttons that swap what is shown beneath them. The first one named opens.
+function choices(sets, className, show, first = 0) {
+  const tabs = sets.map((set) => button(set[0], () => pick(set), className));
+  const pick = (set) => { tabs.forEach((t, i) => t.setAttribute('aria-pressed', String(sets[i] === set))); show(set); reveal(); };
+  pick(sets[first]);
+  return tabs;
+}
+
+function shelf(products) {
   const grid = el('div', { className: 'product-grid' });
-  const tabs = kinds.map(([label, list]) => button(label, (e) => show(e.currentTarget, list), 'tab'));
-  function show(tab, list) {
-    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
-    grid.replaceChildren(...list.slice(0, 8).map((p) => productCard(p)));
-    if (grid.isConnected) reveal();
-  }
-  show(tabs[0], newest);
-  return el('section', { className: 'section' },
-    el('div', { className: 'section-head' }, el('h2', {}, 'From the showcase'), el('div', { className: 'tabs' }, ...tabs)), grid,
-    el('div', { className: 'grid-more' }, el('a', { href: '#/collections/all', className: 'btn outline' }, 'See all jewellery')));
+  const sets = [['New arrivals', [...products].sort((a, b) => b.id - a.id)], ['Featured', products.filter((p) => p.featured)]].filter(([, list]) => list.length);
+  const tabs = choices(sets, 'tab', ([, list]) => grid.replaceChildren(...list.slice(0, 8).map((p) => productCard(p))));
+  return el('section', { className: 'section shelf' },
+    el('div', { className: 'shelf-head' }, el('h2', {}, 'From the showcase'), el('div', { className: 'tabs' }, ...tabs)), grid);
 }
-
-// A photograph with its caption beneath, so nothing covers the piece.
-const feature = (href, src, title, text, action) => el('a', { href, className: 'feature' },
-  el('div', { className: 'frame' }, photo(src)), el('h2', {}, title), el('p', {}, text), el('span', { className: 'feature-cta' }, action));
 
 function ledgerBand(products) {
   // The clearest example has stones as well as metal and making.
@@ -399,8 +434,8 @@ function ledgerBand(products) {
   return el('section', { className: 'ledger-band' }, el('div', { className: 'section ledger-layout' },
     el('div', { className: 'ledger-piece' },
       el('h2', {}, 'See where every rupee goes'),
-      el('p', {}, "Gold moves daily, so our prices do too. Each piece is worked out from today’s rate, and you see the working before you buy."),
-      el('figure', {}, el('img', { src: imageFor(p), alt: '', loading: 'lazy' })),
+      el('p', {}, 'Gold moves daily, so our prices do too. Each piece is worked out from today’s rate, and you see the working before you buy.'),
+      el('figure', {}, el('img', { src: imageFor(p), alt: '', loading: 'lazy' }), sparkle(imageFor(p))),
       link(`#/product/${p.slug}`, `View the ${p.name}`)),
     el('div', {}, el('p', { className: 'ledger-total' }, rupees(p.pricing.total_price)), ...ledger(p))));
 }
@@ -408,12 +443,13 @@ function ledgerBand(products) {
 // What the shop does for every order. Each line is true of the site as it works today.
 function assurances() {
   const items = [
-    ['Price shown in full', 'Metal, making, stones and GST', '#/rates'],
-    ['Free insured delivery', 'Over ₹10,000 before GST', '#/collections/all'],
-    ['Video call or visit', 'See it before you decide', '#/appointment'],
-    ['Monthly savings', 'From ₹500, up to 11 months', '#/schemes'],
+    ['rupee', 'Price shown in full', 'Metal, making, stones and GST', '#/rates'],
+    ['truck', 'Free insured delivery', 'Over ₹10,000 before GST', '#/collections/all'],
+    ['video', 'Video call or visit', 'See it before you decide', '#/appointment'],
+    ['saving', 'Monthly savings', 'From ₹500, up to 11 months', '#/schemes'],
   ];
-  return el('ul', { className: 'assurances' }, ...items.map(([title, text, href]) => el('li', {}, el('a', { href }, el('b', {}, title), text))));
+  return el('ul', { className: 'assurances' }, ...items.map(([glyph, title, text, href]) =>
+    el('li', {}, el('a', { href }, icon(glyph), el('span', {}, el('b', {}, title), text)))));
 }
 
 const TILES = {
@@ -423,10 +459,28 @@ const TILES = {
 function categories(collections) {
   const filled = collections.filter((c) => c.pieces.length);
   if (!filled.length) return null;
-  return el('section', { className: 'section' }, el('div', { className: 'section-head' }, el('h2', {}, 'Shop by collection')),
-    el('ul', { className: 'tiles' }, ...filled.map((c) => el('li', {}, el('a', { href: `#/collections/${c.slug}` },
-      el('div', { className: 'frame' }, photo(TILES[c.slug] ?? 'pendant')),
+  return el('section', { className: 'section tight' }, el('h2', {}, 'Shop by collection'),
+    el('ul', { className: 'categories' }, ...filled.map((c) => el('li', {}, el('a', { href: `#/collections/${c.slug}` },
+      el('div', { className: 'frame' }, photo(TILES[c.slug] ?? 'pendant'), sparkle(TILES[c.slug] ?? '')),
       el('span', {}, el('b', {}, c.name), count(c.pieces.length)))))));
+}
+
+// A row that scrolls sideways by touch, trackpad, keyboard or the two buttons.
+function rail(label, cards) {
+  const track = el('div', { className: 'rail', tabIndex: 0, role: 'group', 'aria-label': label }, ...cards);
+  const step = (way) => () => track.scrollBy({ left: way * track.clientWidth * 0.8 });
+  const back = el('button', { type: 'button', className: 'rail-btn', 'aria-label': 'Show earlier pieces', onclick: step(-1) }, icon('left'));
+  const next = el('button', { type: 'button', className: 'rail-btn', 'aria-label': 'Show more pieces', onclick: step(1) }, icon('right'));
+  const sync = () => {
+    const end = track.scrollWidth - track.clientWidth;
+    back.disabled = track.scrollLeft <= 1;
+    next.disabled = track.scrollLeft >= end - 1;
+    back.parentElement.hidden = end <= 1;
+  };
+  track.addEventListener('scroll', sync, { passive: true });
+  const box = el('div', { className: 'rail-box' }, el('div', { className: 'rail-controls' }, back, next), track);
+  new ResizeObserver(sync).observe(track);
+  return box;
 }
 
 // Price bands, shared by the home page and the filters on a collection.
@@ -437,32 +491,44 @@ const BANDS = [
 ];
 const bandOf = (p) => BANDS.find(([, , fits]) => fits(p.pricing.total_price))[0];
 function budget(products) {
-  const bands = BANDS.map(([key, label]) => [key, label, products.filter((p) => bandOf(p) === key).length]).filter(([, , n]) => n);
-  return el('section', { className: 'section' }, el('div', { className: 'section-head' }, el('h2', {}, 'Shop by budget')),
-    el('ul', { className: 'budget-list' }, ...bands.map(([key, label, n]) => el('li', {},
-      el('a', { href: `#/collections/all?price=${key}` }, el('b', {}, label), el('span', {}, count(n)))))));
+  const bands = BANDS.map(([key, label]) => [label, products.filter((p) => bandOf(p) === key).sort((a, b) => a.pricing.total_price - b.pricing.total_price)])
+    .filter(([, list]) => list.length);
+  const holder = el('div');
+  // Open on the fullest range, so the row never starts with a single piece.
+  const fullest = bands.indexOf(bands.reduce((a, b) => (b[1].length > a[1].length ? b : a)));
+  const tabs = choices(bands, 'chip', ([label, list]) => holder.replaceChildren(rail(label, list.map((p) => productCard(p)))), fullest);
+  return el('section', { className: 'section tight' }, el('h2', {}, 'Shop by budget'),
+    el('div', { className: 'filter-set' }, ...tabs), holder);
 }
 
 function rateStrip() {
   const rows = ['24K', '22K', '18K', '14K'].map((p) => state.rates.find((r) => r.purity === p)).filter(Boolean);
   if (!rows.length) return null;
   return el('section', { className: 'rate-strip' }, gem(), el('div', { className: 'section' },
-    el('h2', {}, "Today’s gold rate"),
+    el('h2', {}, 'Today’s gold rate'),
     el('dl', {}, ...rows.map((r) => el('div', {}, el('dt', {}, `${r.purity} a gram`), el('dd', {}, rupees(r.paise_per_gram))))),
     link('#/rates', 'See all rates')));
 }
 
+const TYPES = [
+  ['Rings', /\b(ring|band)\b/i], ['Earrings', /\b(earrings?|studs|hoops|drops)\b/i],
+  ['Necklaces', /\b(necklace|pendant|chain)\b/i], ['Bangles and bracelets', /\b(bangles?|bracelet)\b/i],
+];
+// Every piece on the home page, narrowed by the kind of piece.
+function everyPiece(products) {
+  const kinds = [['All pieces', products], ...TYPES.map(([label, word]) => [label, products.filter((p) => word.test(p.name))])]
+    .filter(([, list]) => list.length);
+  const grid = el('div', { className: 'product-grid' });
+  const tabs = choices(kinds, 'chip', ([, list]) => grid.replaceChildren(...list.map((p) => productCard(p))));
+  return el('section', { className: 'section tight' }, el('h2', {}, 'Find your piece'),
+    el('div', { className: 'filter-set' }, ...tabs), grid);
+}
+
 // A full-width photograph that drifts a little slower than the page.
-const scene = (src, title, text, href, action) => el('section', { className: 'scene' },
+const scene = (src, title, text, href, action, side = '') => el('section', { className: `scene ${side}` },
   photo(src),
   el('div', { className: 'scene-copy' }, el('h2', {}, title), el('p', {}, text),
     el('a', { href, className: 'btn light on-film' }, action)));
-
-const savings = () => el('section', { className: 'section savings' },
-  el('div', {}, el('h2', {}, 'Save a little each month'),
-    el('p', {}, 'From ₹500 a month, for up to 11 months, towards your next piece.'),
-    el('a', { href: '#/schemes', className: 'btn' }, 'Start saving')),
-  el('div', { className: 'savings-art' }, gem()));
 
 async function renderHome() {
   if (!app.querySelector('.hero')) { app.replaceChildren(hero()); showMotion(); }
@@ -473,15 +539,16 @@ async function renderHome() {
   app.append(...[
     assurances(),
     categories(withPieces),
-    products.length ? showcase(products) : null,
-    el('section', { className: 'section duet' },
-      feature('#/collections/gold', 'products/bangle-set', 'Bangles to stack', '22K and 18K gold.', 'Shop gold'),
-      feature('#/collections/diamond', 'ear-cuff', 'Diamonds, set in gold', 'Rings, pendants and drops.', 'Shop diamonds')),
+    products.length ? shelf(products) : null,
+    el('div', { className: 'duo' },
+      banner('', '#/collections/diamond', 'products/diamond-pendant-styled', 'Diamonds, set in gold', 'Rings, pendants and drops.', 'Shop diamonds'),
+      banner('', '#/collections/gold', 'products/bangle-set', 'Bangles to stack', '22K and 18K gold.', 'Shop gold')),
     products.length ? budget(products) : null,
     scene('hero-poster', 'Try it on first', 'Come to the showroom, or see a piece on a video call.', '#/appointment', 'Book a visit'),
-    ledgerBand(products),
+    products.length ? everyPiece(products) : null,
     rateStrip(),
-    savings(),
+    ledgerBand(products),
+    scene('bangles', 'Save a little each month', 'From ₹500 a month, for up to 11 months, towards your next piece.', '#/schemes', 'Start saving', 'end'),
   ].filter(Boolean));
   showMotion();
 }
@@ -511,8 +578,8 @@ async function renderCollection(slug = 'all', query = new URLSearchParams()) {
   const grid = el('div', { className: 'product-grid' });
   const found = el('span', { className: 'quiet', role: 'status' });
   const tabs = [];
-  const groups = filters.map(([key, label, , choices]) => el('div', { className: 'tabs', role: 'group', 'aria-label': label }, ...choices.map(([v, text]) => {
-    const tab = button(text, () => { active[key] = active[key] === v ? null : v; draw(); }, 'tab');
+  const groups = filters.map(([key, label, , choices]) => el('div', { className: 'chip-group', role: 'group', 'aria-label': label }, ...choices.map(([v, text]) => {
+    const tab = button(text, () => { active[key] = active[key] === v ? null : v; draw(); }, 'chip');
     tabs.push([key, v, tab]);
     return tab;
   })));
@@ -562,14 +629,14 @@ async function renderProduct(slug) {
 
   const images = p.media.filter((m) => m.kind === 'image');
   const film = p.media.find((m) => m.kind === 'video');
-  const main = el('div', { className: 'gallery-main' }, el('img', { src: imageFor(p), alt: p.name }));
+  const main = el('div', { className: 'gallery-main' }, el('img', { src: imageFor(p), alt: p.name }), sparkle(imageFor(p)));
   const views = [
-    ...images.map((m, i) => ({ thumb: el('img', { src: m.url, alt: '' }), label: `Photo ${i + 1}`, view: () => el('img', { src: m.url, alt: p.name }) })),
+    ...images.map((m, i) => ({ thumb: el('img', { src: m.url, alt: '' }), label: `Photo ${i + 1}`, view: () => [el('img', { src: m.url, alt: p.name }), sparkle(m.url)].filter(Boolean) })),
     ...(film ? [{ thumb: 'Film', label: 'Film', view: () => el('video', { src: film.url, controls: true, playsInline: true }) }] : []),
   ];
   const thumbs = views.map(({ thumb, label, view }, i) => el('button', {
     type: 'button', 'aria-label': label, 'aria-pressed': String(i === 0),
-    onclick: (e) => { main.classList.add('swapped'); main.replaceChildren(view()); thumbs.forEach((t) => t.setAttribute('aria-pressed', String(t === e.currentTarget))); },
+    onclick: (e) => { main.classList.add('swapped'); main.replaceChildren(...[view()].flat()); thumbs.forEach((t) => t.setAttribute('aria-pressed', String(t === e.currentTarget))); },
   }, thumb));
 
   const add = button('Add to cart', () => run(add, () => addToCart(p)));
@@ -908,9 +975,10 @@ async function renderAccount(section = 'profile') {
 }
 
 const panel = (title, ...children) => el('section', { className: 'panel' }, el('h2', {}, title), ...children);
-const table = (heads, rows) => el('div', { className: 'table-wrap' }, el('table', {},
-  el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { scope: 'col' }, h)))),
-  el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((cell) => el('td', {}, cell)))))));
+// On a phone each row becomes its own block with the heading beside every value. The roles keep it a table for screen readers.
+const table = (heads, rows) => el('div', { className: 'table-wrap' }, el('table', { role: 'table' },
+  el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, ...heads.map((h) => el('th', { scope: 'col', role: 'columnheader' }, h)))),
+  el('tbody', { role: 'rowgroup' }, ...rows.map((r) => el('tr', { role: 'row' }, ...r.map((cell, i) => el('td', { role: 'cell', 'data-label': heads[i] }, cell)))))));
 
 async function profilePanel() {
   const c = state.customer;
